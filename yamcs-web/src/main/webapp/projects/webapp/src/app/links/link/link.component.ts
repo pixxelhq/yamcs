@@ -147,6 +147,18 @@ export class LinkComponent implements OnDestroy {
       .catch((err) => this.messageService.showError(err));
   }
 
+  activateTcLink(link: string) {
+    this.yamcs.yamcsClient
+      .activateTcLink(this.yamcs.instance!, link)
+      .catch((err) => this.messageService.showError(err));
+  }
+
+  deactivateTcLink(link: string) {
+    this.yamcs.yamcsClient
+      .deactivateTcLink(this.yamcs.instance!, link)
+      .catch((err) => this.messageService.showError(err));
+  }
+
   resetCounters(link: string) {
     this.yamcs.yamcsClient
       .resetLinkCounters(this.yamcs.instance!, link)

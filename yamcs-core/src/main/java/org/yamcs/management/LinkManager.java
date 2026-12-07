@@ -4,10 +4,12 @@ import static org.yamcs.cmdhistory.CommandHistoryPublisher.AcknowledgeSent_KEY;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
 
@@ -60,6 +62,9 @@ import com.google.gson.Gson;
  * <li>is endpoint for the /links API calls</li>
  * <li>for the commanding links it will only send commands if the link is enabled. If no commanding link is enabled, a
  * negative Sent ACK will be produced.</li>
+ * <li>a TC link configured with {@code tcActiveGate: true} also needs its active flag set before commands go
+ * through it (see {@link #setTcActive(String, boolean)}). Only one gated link per TC stream is active at a time. The
+ * flag is held in memory only, so after a restart no gated link is active.</li>
  * <li>TODO: can set exclusive flags - i.e. only one link from a group can be enabled at a time</li>
  * </ul>
  *
@@ -69,6 +74,8 @@ import com.google.gson.Gson;
 public class LinkManager {
     private static final String MEMENTO_KEY = "yamcs.links";
     public static final String PP_STREAM_KEY = "ppStream";
+    public static final String TC_ACTIVE_GATE_KEY = "tcActiveGate";
+    public static final String NO_ACTIVE_TC_LINK = "no active TC link";
 
     private Map<String, Link> linksByName = new HashMap<>();
 
@@ -78,6 +85,11 @@ public class LinkManager {
     Set<LinkListener> linkListeners = new CopyOnWriteArraySet<>();
     final CommandHistoryPublisher cmdHistPublisher;
     Map<Stream, TcStreamSubscriber> tcStreamSubscribers = new HashMap<>();
+
+    // Active-TC gate: links configured with tcActiveGate, and those of them currently active.
+    // Not saved in the memento, so nothing is active after a restart.
+    private final Set<String> tcGatedLinks = ConcurrentHashMap.newKeySet();
+    private final Set<String> tcActiveLinks = ConcurrentHashMap.newKeySet();
 
     // To be fully replaced by linksByName, currently still
     // used for deprecated register/unregister methods in LinkListener.
@@ -151,6 +163,14 @@ public class LinkManager {
 
         if (!enabledAtStartup) {
             link.disable();
+        }
+
+        if (linkConfig.getBoolean(TC_ACTIVE_GATE_KEY, false)) {
+            if (!(link instanceof TcDataLink)) {
+                throw new ConfigurationException("Instance " + yamcsInstance + ": link '" + linkName
+                        + "' has " + TC_ACTIVE_GATE_KEY + " set but does not send commands");
+            }
+            tcGatedLinks.add(linkName);
         }
 
         configureDataLink(link, linkConfig);
@@ -413,6 +433,102 @@ public class LinkManager {
         saveMemento();
     }
 
+    /**
+     * Sets the active-TC flag of a link configured with {@code tcActiveGate: true}. Commands go only through TC links
+     * that are enabled and active. Sublinks of a gated link follow it.
+     * <p>
+     * Only one gated link per TC stream is active at a time: activating a link deactivates the other gated links on
+     * the same TC stream(s) in the same step. The new link is marked active before the others are cleared, so there is
+     * no moment with no active link and a TC move does not fail commands released during it.
+     * <p>
+     * The flag is not saved: after a restart every gated link is inactive until set again.
+     *
+     * @return the names of the links deactivated as a side effect of activating this one (empty if none)
+     * @throws IllegalArgumentException
+     *             if there is no such link
+     * @throws IllegalStateException
+     *             if the link has no active-TC gate
+     */
+    public synchronized List<String> setTcActive(String linkName, boolean active) {
+        Link link = checkAndGetLink(linkName);
+        if (!tcGatedLinks.contains(linkName)) {
+            throw new IllegalStateException("Link '" + linkName + "' has no active-TC gate (set "
+                    + TC_ACTIVE_GATE_KEY + ": true in its configuration)");
+        }
+        if (!active) {
+            if (tcActiveLinks.remove(linkName)) {
+                log.info("Link {} TC deactivated", linkName);
+            }
+            return List.of();
+        }
+
+        boolean changed = tcActiveLinks.add(linkName);
+        List<String> replaced = new ArrayList<>();
+        for (String peer : getTcActivePeers(link)) {
+            if (tcActiveLinks.remove(peer)) {
+                replaced.add(peer);
+            }
+        }
+        if (changed || !replaced.isEmpty()) {
+            if (replaced.isEmpty()) {
+                log.info("Link {} TC activated", linkName);
+            } else {
+                log.info("Link {} TC activated, replacing {}", linkName, replaced);
+            }
+        }
+        return replaced;
+    }
+
+    /**
+     * The other gated links that share a TC stream with this gated link.
+     */
+    private Set<String> getTcActivePeers(Link gatedLink) {
+        Set<String> peers = new HashSet<>();
+        for (TcStreamSubscriber tcs : tcStreamSubscribers.values()) {
+            Set<String> owners = new HashSet<>();
+            for (TcDataLink tcLink : tcs.tcLinks) {
+                Link owner = getTcActiveGateOwner(tcLink);
+                if (owner != null) {
+                    owners.add(owner.getName());
+                }
+            }
+            if (owners.contains(gatedLink.getName())) {
+                peers.addAll(owners);
+            }
+        }
+        peers.remove(gatedLink.getName());
+        return peers;
+    }
+
+    /**
+     * Whether the link itself is configured with {@code tcActiveGate: true}.
+     */
+    public boolean hasTcActiveGate(Link link) {
+        return tcGatedLinks.contains(link.getName());
+    }
+
+    /**
+     * Returns the gated link that controls the active-TC flag of this link: the link itself or its nearest gated
+     * parent. Returns null if the link is not gated.
+     */
+    public Link getTcActiveGateOwner(Link link) {
+        for (Link l = link; l != null; l = l.getParent()) {
+            if (tcGatedLinks.contains(l.getName())) {
+                return l;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether commands may go through this link as far as the active-TC flag is concerned. Links without a gate are
+     * always active.
+     */
+    public boolean isTcActive(Link link) {
+        Link owner = getTcActiveGateOwner(link);
+        return owner == null || tcActiveLinks.contains(owner.getName());
+    }
+
     public void resetCounters(String linkName) {
         log.debug("received resetCounters for {}", linkName);
         checkAndGetLink(linkName).resetCounters();
@@ -518,9 +634,14 @@ public class LinkManager {
             Mdb mdb = MdbFactory.getInstance(yamcsInstance);
             PreparedCommand pc = PreparedCommand.fromTuple(tuple, mdb);
             boolean sent = false;
-            String reason = "no link available";
+            boolean skippedInactive = false;
+            String reason = null;
             for (TcDataLink tcLink : tcLinks) {
                 if (tcLink.isCommandingAvailable()) {
+                    if (!isTcActive(tcLink)) {
+                        skippedInactive = true;
+                        continue;
+                    }
                     try {
                         if (tcLink.sendCommand(pc)) {
                             sent = true;
@@ -531,6 +652,10 @@ public class LinkManager {
                         reason = "Error sending command via " + tcLink.getName() + ": " + e.getMessage();
                     }
                 }
+            }
+
+            if (reason == null) {
+                reason = skippedInactive ? NO_ACTIVE_TC_LINK : "no link available";
             }
 
             if (!sent && failIfNoLinkAvailable) {

@@ -22,6 +22,17 @@
           Disable
         </ya-page-button>
       }
+      @if (mayControlLinks() && link.tcActiveGate) {
+        <ya-page-button [disabled]="link.tcActive" (clicked)="activateTcLink(link.name)" icon="send">
+          Activate TC
+        </ya-page-button>
+        <ya-page-button
+          [disabled]="!link.tcActive"
+          (clicked)="deactivateTcLink(link.name)"
+          icon="cancel_schedule_send">
+          Deactivate TC
+        </ya-page-button>
+      }
       @if (mayControlLinks()) {
         <ya-page-button [matMenuTriggerFor]="moreActions" dropdown="true">More</ya-page-button>
       }
@@ -58,6 +69,15 @@
           &nbsp;
           {{ link.status }}
         </dd>
+        @if (link.tcActive !== undefined) {
+          <dt>TC active</dt>
+          <dd>
+            {{ link.tcActive ? "Yes" : "No" }}
+            @if (!link.tcActiveGate && link.parentName) {
+              (follows {{ link.parentName }})
+            }
+          </dd>
+        }
         <dt>In count</dt>
         <dd>{{ link.dataInCount | number }}</dd>
         <dt>Out count</dt>

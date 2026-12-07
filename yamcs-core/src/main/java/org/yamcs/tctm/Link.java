@@ -164,6 +164,7 @@ public interface Link {
         spec.addOption("tmStream", OptionType.STRING);
         spec.addOption("ppStream", OptionType.STRING);
         spec.addOption("enabledAtStartup", OptionType.BOOLEAN);
+        spec.addOption("tcActiveGate", OptionType.BOOLEAN).withDefault(false);
         spec.addOption("invalidPackets", OptionType.STRING).withChoices("DROP", "PROCESS", "DIVERT")
                 .withDefault("DROP");
         spec.addOption("invalidPacketsStream", OptionType.STRING).withDefault("invalid_tm");

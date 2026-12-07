@@ -41,6 +41,17 @@ dataLinks:
     class: org.yamcs.tests.AbstractIntegrationTest$TcDataLink
     stream: tcstream2
     num: 2
+  # used by TcActiveGateIntegrationTest: two gated links on one stream
+  - name: datalink_tc3
+    class: org.yamcs.tests.AbstractIntegrationTest$TcDataLink
+    stream: tcstream3
+    num: 3
+    tcActiveGate: true
+  - name: datalink_tc4
+    class: org.yamcs.tests.AbstractIntegrationTest$TcDataLink
+    stream: tcstream3
+    num: 4
+    tcActiveGate: true
 
 mdb:
   - type: "sheet"
@@ -65,5 +76,8 @@ streamConfig:
     - name: tcstream1
       processor: realtime
       tcPatterns: ["/REFMDB/SUBSYS1/ONE.*"]
+    - name: tcstream3
+      processor: realtime
+      tcPatterns: ["/REFMDB/SUBSYS1/FLOAT_ARG_TC"]
     - name: tcstream2
       processor: realtime

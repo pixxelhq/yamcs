@@ -33,6 +33,13 @@ enabledAtStartup (boolean)
 
     If unset, the link's enabled/disabled state is restored from a previous run, defaulting to enabled.
 
+tcActiveGate (boolean)
+    TC links only. If set to true, the link has an *active* flag on top of enabled/disabled, and commands are sent through it only while it is both enabled and active. Default: false.
+
+    The flag is set with the ``:activateTc`` and ``:deactivateTc`` link API calls (``ControlLinks`` privilege; both are written to the audit log) or from the link page in the web interface. Only one gated link per TC stream is active at a time: activating a link deactivates the other gated links on the same TC stream in the same step, so moving TC from one link to another is a single call and commands released during the move are not failed. The flag is not saved: after a restart no gated link is active until it is set again. Sublinks of a gated link follow its flag. If enabled links are skipped only because they are inactive, the command fails with the reason ``no active TC link``.
+
+    Use this where an external controller decides which of several connected uplink paths carries commands, so a path can be connected ahead of time without commands going out through it.
+
 stream (string)
     The name of the stream where the data is taken from or injected into.
 

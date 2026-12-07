@@ -376,7 +376,7 @@ public abstract class AbstractIntegrationTest {
 
     public static class TcDataLink extends AbstractTcDataLink {
         static short seqNum = 5000;
-        static volatile TcDataLink[] instance = new TcDataLink[4];
+        static volatile TcDataLink[] instance = new TcDataLink[5];
 
         List<PreparedCommand> commands = new ArrayList<>();
 

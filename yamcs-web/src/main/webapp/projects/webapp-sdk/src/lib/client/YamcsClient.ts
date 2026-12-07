@@ -1431,6 +1431,18 @@ export default class YamcsClient implements HttpHandler {
     });
   }
 
+  async activateTcLink(instance: string, link: string) {
+    return this.doFetch(`${this.apiUrl}/links/${instance}/${link}:activateTc`, {
+      method: 'POST',
+    });
+  }
+
+  async deactivateTcLink(instance: string, link: string) {
+    return this.doFetch(`${this.apiUrl}/links/${instance}/${link}:deactivateTc`, {
+      method: 'POST',
+    });
+  }
+
   async runLinkAction(
     instance: string,
     link: string,

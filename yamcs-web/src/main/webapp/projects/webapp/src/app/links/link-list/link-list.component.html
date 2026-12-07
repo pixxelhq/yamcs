@@ -152,6 +152,17 @@
           </td>
         </ng-container>
 
+        <ng-container matColumnDef="tcActive">
+          <th mat-header-cell *matHeaderCellDef style="text-align: center">TC active</th>
+          <td mat-cell *matCellDef="let row" style="text-align: center">
+            @if (row.link.tcActive === undefined) {
+              -
+            } @else {
+              {{ row.link.tcActive ? "Yes" : "No" }}
+            }
+          </td>
+        </ng-container>
+
         <ng-container matColumnDef="in">
           <th mat-header-cell *matHeaderCellDef style="text-align: center">In</th>
           <td mat-cell *matCellDef="let row" style="text-align: center">
@@ -183,6 +194,21 @@
                   [disabled]="row.link.status === 'DISABLED'">
                   Disable link
                 </button>
+                @if (row.link.tcActiveGate) {
+                  <mat-divider />
+                  <button
+                    mat-menu-item
+                    (click)="activateTcLink(row.link.name)"
+                    [disabled]="row.link.tcActive">
+                    Activate TC
+                  </button>
+                  <button
+                    mat-menu-item
+                    (click)="deactivateTcLink(row.link.name)"
+                    [disabled]="!row.link.tcActive">
+                    Deactivate TC
+                  </button>
+                }
                 <mat-divider />
                 <button mat-menu-item (click)="resetCounters(row.link.name)">Reset counters</button>
                 @if (row.link.actions) {

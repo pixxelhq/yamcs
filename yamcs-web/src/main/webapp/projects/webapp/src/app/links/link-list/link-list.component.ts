@@ -43,6 +43,7 @@ export class LinkListComponent
     { id: 'status', label: '', alwaysVisible: true },
     { id: 'name', label: 'Name', alwaysVisible: true },
     { id: 'className', label: 'Class name' },
+    { id: 'tcActive', label: 'TC active', visible: true },
     { id: 'in', label: 'In count', visible: true },
     { id: 'out', label: 'Out count', visible: true },
     { id: 'detailedStatus', label: 'Detail', visible: true },
@@ -160,6 +161,18 @@ export class LinkListComponent
 
     // Prevent row selection
     $event.stopPropagation();
+  }
+
+  activateTcLink(link: string) {
+    this.yamcs.yamcsClient
+      .activateTcLink(this.yamcs.instance!, link)
+      .catch((err) => this.messageService.showError(err));
+  }
+
+  deactivateTcLink(link: string) {
+    this.yamcs.yamcsClient
+      .deactivateTcLink(this.yamcs.instance!, link)
+      .catch((err) => this.messageService.showError(err));
   }
 
   enableLink(link: string) {

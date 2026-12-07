@@ -33,6 +33,10 @@ export interface Link {
   actions?: ActionInfo[];
   extra?: { [key: string]: any };
   parameters?: string[];
+  // True if this link holds an active-TC flag (tcActiveGate: true)
+  tcActiveGate?: boolean;
+  // Active-TC flag. Set only on a gated link and its sublinks.
+  tcActive?: boolean;
 }
 
 export interface ActionInfo {

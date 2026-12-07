@@ -70,6 +70,8 @@ import org.yamcs.protobuf.alarms.ListAlarmsRequest;
 import org.yamcs.protobuf.alarms.ListAlarmsResponse;
 import org.yamcs.protobuf.alarms.ListProcessorAlarmsRequest;
 import org.yamcs.protobuf.alarms.ListProcessorAlarmsResponse;
+import org.yamcs.protobuf.links.ActivateTcLinkRequest;
+import org.yamcs.protobuf.links.DeactivateTcLinkRequest;
 import org.yamcs.protobuf.links.DisableLinkRequest;
 import org.yamcs.protobuf.links.EnableLinkRequest;
 import org.yamcs.protobuf.links.LinkInfo;
@@ -446,6 +448,32 @@ public class YamcsClient {
                 .build();
         CompletableFuture<LinkInfo> f = new CompletableFuture<>();
         linkService.disableLink(null, request, new ResponseObserver<>(f));
+        return f;
+    }
+
+    /**
+     * Marks a TC link active. Only links configured with {@code tcActiveGate: true} accept this.
+     */
+    public CompletableFuture<LinkInfo> activateTcLink(String instance, String link) {
+        ActivateTcLinkRequest request = ActivateTcLinkRequest.newBuilder()
+                .setInstance(instance)
+                .setLink(link)
+                .build();
+        CompletableFuture<LinkInfo> f = new CompletableFuture<>();
+        linkService.activateTcLink(null, request, new ResponseObserver<>(f));
+        return f;
+    }
+
+    /**
+     * Marks a TC link inactive: it stays enabled, but no command is sent through it.
+     */
+    public CompletableFuture<LinkInfo> deactivateTcLink(String instance, String link) {
+        DeactivateTcLinkRequest request = DeactivateTcLinkRequest.newBuilder()
+                .setInstance(instance)
+                .setLink(link)
+                .build();
+        CompletableFuture<LinkInfo> f = new CompletableFuture<>();
+        linkService.deactivateTcLink(null, request, new ResponseObserver<>(f));
         return f;
     }
 

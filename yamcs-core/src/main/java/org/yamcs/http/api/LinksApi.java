@@ -17,6 +17,8 @@ import org.yamcs.mdb.MdbFactory;
 import org.yamcs.parameter.SystemParametersProducer;
 import org.yamcs.parameter.SystemParametersService;
 import org.yamcs.protobuf.links.AbstractLinksApi;
+import org.yamcs.protobuf.links.ActivateTcLinkRequest;
+import org.yamcs.protobuf.links.DeactivateTcLinkRequest;
 import org.yamcs.protobuf.links.DisableLinkRequest;
 import org.yamcs.protobuf.links.EnableLinkRequest;
 import org.yamcs.protobuf.links.GetLinkRequest;
@@ -49,7 +51,7 @@ public class LinksApi extends AbstractLinksApi<Context> {
 
         var responseb = ListLinksResponse.newBuilder();
         for (var link : linkManager.getLinks()) {
-            responseb.addLinks(toLink(request.getInstance(), link));
+            responseb.addLinks(toLink(request.getInstance(), linkManager, link));
         }
         observer.complete(responseb.build());
     }
@@ -66,7 +68,7 @@ public class LinksApi extends AbstractLinksApi<Context> {
         var future = exec.scheduleAtFixedRate(() -> {
             var b = LinkEvent.newBuilder();
             for (var link : linkManager.getLinks()) {
-                b.addLinks(toLink(instance, link));
+                b.addLinks(toLink(instance, linkManager, link));
             }
             observer.next(b.build());
         }, 0, 1, TimeUnit.SECONDS);
@@ -107,6 +109,33 @@ public class LinksApi extends AbstractLinksApi<Context> {
         }
 
         observer.complete(toLink(request.getInstance(), link));
+    }
+
+    @Override
+    public void activateTcLink(Context ctx, ActivateTcLinkRequest request, Observer<LinkInfo> observer) {
+        ctx.checkSystemPrivilege(SystemPrivilege.ControlLinks);
+        Link link = verifyLink(request.getInstance(), request.getLink());
+        setTcActive(request.getInstance(), link, true);
+        observer.complete(toLink(request.getInstance(), link));
+    }
+
+    @Override
+    public void deactivateTcLink(Context ctx, DeactivateTcLinkRequest request, Observer<LinkInfo> observer) {
+        ctx.checkSystemPrivilege(SystemPrivilege.ControlLinks);
+        Link link = verifyLink(request.getInstance(), request.getLink());
+        setTcActive(request.getInstance(), link, false);
+        observer.complete(toLink(request.getInstance(), link));
+    }
+
+    private static void setTcActive(String instance, Link link, boolean active) {
+        LinkManager lmgr = InstancesApi.verifyInstanceObj(instance).getLinkManager();
+        try {
+            lmgr.setTcActive(link.getName(), active);
+        } catch (IllegalArgumentException e) {
+            throw new NotFoundException(e);
+        } catch (IllegalStateException e) {
+            throw new BadRequestException(e.getMessage());
+        }
     }
 
     @Override
@@ -153,6 +182,11 @@ public class LinksApi extends AbstractLinksApi<Context> {
     }
 
     private static LinkInfo toLink(String yamcsInstance, Link link) {
+        var linkManager = InstancesApi.verifyInstanceObj(yamcsInstance).getLinkManager();
+        return toLink(yamcsInstance, linkManager, link);
+    }
+
+    private static LinkInfo toLink(String yamcsInstance, LinkManager linkManager, Link link) {
         var b = LinkInfo.newBuilder()
                 .setInstance(yamcsInstance)
                 .setName(link.getName())
@@ -172,6 +206,12 @@ public class LinksApi extends AbstractLinksApi<Context> {
         var parent = link.getParent();
         if (parent != null) {
             b.setParentName(parent.getName());
+        }
+        if (linkManager.hasTcActiveGate(link)) {
+            b.setTcActiveGate(true);
+        }
+        if (linkManager.getTcActiveGateOwner(link) != null) {
+            b.setTcActive(linkManager.isTcActive(link));
         }
         if (link instanceof LinkActionProvider) {
             b.clearActions();
