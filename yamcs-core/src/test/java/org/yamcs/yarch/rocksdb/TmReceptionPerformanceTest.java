@@ -58,7 +58,10 @@ public class TmReceptionPerformanceTest extends YarchTestCase {
         long indexBytes = 0;
         long indexEntries = 0;
         byte[] prefix = RdbStorageEngine.dbKey(TmReceptionTimeIndex.get(ydb).getTbsIndex());
-        try (var iterator = new AscendingRangeIterator(tablespace.getRdb().newIterator(), prefix, prefix)) {
+        // The index lives in the table's column family, not the default one
+        var rdb = tablespace.getRdb();
+        var indexCf = rdb.getColumnFamilyHandle(tablespace.getTable(definition).cfName());
+        try (var iterator = new AscendingRangeIterator(rdb.newIterator(indexCf), prefix, prefix)) {
             while (iterator.isValid()) {
                 indexEntries++;
                 indexBytes += iterator.key().length + iterator.value().length;
