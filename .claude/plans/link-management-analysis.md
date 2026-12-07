@@ -3,7 +3,7 @@
 _Analysis date: 2026-10-07; rechecked 2026-11-23; §6 updated 2026-11-24 with the ISTRAC station ICDs. Repos: `yamcs-Pixxel-fork` (`pixxel/5.10.x` @ `9fbfc03a2`, tag `5.10.12-Pixxel-9.5.2-1`; the 12 commits since `09f566339` touch none of the link code), `ff-mcs` (`ff/prod/base` @ `3d63e00` and `ffly/prod/base` @ `1836b93`, both deployed on different VMs), `wds-backend` (`main` @ `98d732b` for the FF deployment and `main-us` @ `26b46b1` for the FFLY deployment, on VM `production-us-primary`, confirmed 2026-11-23. This is a deliberate per-deployment split that mirrors `ff/prod/base` and `ffly/prod/base`; the two branches differ only in `app/config.py`), `gss-fos-backend` (`develop` @ `e2cdbab`), `gss-commons` (`main` @ `8791d7c`). Yamcs line numbers below are from the fork head._
 
 ## Contents
-_Companion plan: [link-management-redesign-feasibility.md](link-management-redesign-feasibility.md). Keep this list in sync when headings change._
+_Companion plans: [link-management-redesign-feasibility.md](link-management-redesign-feasibility.md) and [link-management-engineering-plan.md](link-management-engineering-plan.md) (PRD-driven work and gaps). Keep this list in sync when headings change._
 
 - [Context](#context)
 - [0. Version caveat](#0-version-caveat)
@@ -49,7 +49,7 @@ How link management works end to end across MPS (pass planning), `wds-backend` (
 
 **Purpose:** §0–§5 and Appendix A describe the **current FF/FFLY deployment as reference only**. Nothing in this plan patches or migrates it. The **new mission is a clean-slate design** in a new repo on `pixxel/master`, free to redesign anything (§0 scope decision). §6 turns the current system's failures into requirements for the new mission's pass-driven link controller.
 
-**Companion plan:** [`link-management-redesign-feasibility.md`](link-management-redesign-feasibility.md) covers whether to move link management out of the MCS (options, effort, gateway design, and WDS's role in §3.1). It is the single source for sequence-counter facts (its §2), for the jTYU mission inputs (its "New mission inputs" section), and for **every open question and answered decision across both plans (its §6 register)**.
+**Companion plan:** [`link-management-redesign-feasibility.md`](link-management-redesign-feasibility.md) covers whether to move link management out of the MCS (options, effort, gateway design, and WDS's role in §3.1). It is the single source for sequence-counter facts (its §2), for the mission inputs (its "New mission inputs" section), and for **every open question and answered decision across both plans (its §6 register)**.
 
 ## 0. Version caveat
 - Both ff-mcs branches pin Yamcs to **`5.10.12-Pixxel-9.5.2`** (`pom.xml:15`), which is fork head `9fbfc03a2`. The earlier 9.4.2 pin is stale.
@@ -208,6 +208,7 @@ Auditing comes from the `log:` option on the RPC in `links.proto` (:34, :42, :68
   - Parses the T501 header (ERT and length in bits), then calls the fork's `handleFrame`.
   - Reconnects every 10 s.
   - `getExtraInfo` adds frame counters (valid, invalid, cross-satellite) and IQ/spectrum URLs at `host:8008`.
+  - Reports OK whenever the socket is connected (`:254-255` on `ffly/prod/base` @ `eaff01e`, as cited in MCS-DEC-042; not re-checked here), so a connected link with no telemetry looks healthy. Operators report this happens until the link is turned off and on (discussion 2026-11-26; recorded in MCS-DEC-042, not reproduced here).
 - **`KsatPacketInputStream`:** reads frames by their 4-byte length prefix. Oversized frames are **silently dropped**.
 - **`TcpTcFrameLink.addNonsense()`:** RS → CLTU → ASM → optional SatLab pre/postamble → KSAT T501 header. Sends with 5 retries × 2 s.
 - **`TcpTcMultiplexer`:** a static map keyed by **antenna**, so `<ST>_Tc` and `<ST>_Cfdp` share **one socket** to :51103. The socket is reference-counted and closes when the last link releases it.
@@ -313,12 +314,14 @@ To confirm any of the above in a running ff-mcs:
 
 ## 6. New-mission link controller (requirements from the current system)
 
+**Status 2026-12-01: the mission PRD (MCS-PRD-001, MCS-DEC-001 to MCS-DEC-042) supersedes most of this section.** The §6.1 problems still hold as requirements. Replaced: the data-plane options below (controller model, MCS-DEC-027), the controller location (the link management layer; Pass Mgmt is only its pass source), the §6.2 station list (station changes are reviewed requests in the layer that write the config, MCS-DEC-036), and the §6.3/§6.7 rules (margins, overlap, secondary TC). Current design: [engineering plan](link-management-engineering-plan.md) §2–§4. Kept below as the record.
+
 Scope: the pass-driven controller that turns links (or station sessions) on and off for the **new mission**. The current deployment is not changed. The controller works with either data plane in feasibility plan §3:
 - **Option A (recommended): gateway.** The controller calls gateway sessions (`POST /missions/{m}/sessions`). See feasibility §3.1.
 - **Option B: links inside Yamcs.** The controller calls `GET /api/links/{inst}`, `:enable` and `:disable` on `pixxel/master`.
 - **Option D (added 2026-11-24): one RTD-API link per kind inside Yamcs.** The controller tells the TM and TC links which ISTRAC `<station>` topics to use for the pass. See feasibility §3 and "ISTRAC station ICDs".
 
-Where the controller runs is answered for jTYU (2026-11-24): the **Pass Mgmt module inside ESW**, which receives the Master Scheduler comm windows and owns AOS and LOS (feasibility §6.5, Q4; `gss-jtyu-prd` UMACS decision D-35).
+Where the controller runs is answered for the mission (2026-11-24): the **Pass Mgmt module inside ESW**, which receives the Master Scheduler comm windows and owns AOS and LOS (feasibility §6.5, Q4; mission PRD repo, UMACS decision D-35).
 
 ### 6.1 Problems the redesign removes
 | Current behaviour | Effect | New-mission requirement |
@@ -328,6 +331,7 @@ Where the controller runs is answered for jTYU (2026-11-24): the **Pass Mgmt mod
 | Hand-copied `ANTENNAS` list (config.py) | HA7-style drift; mismatches show up as 404s | Mapping is derived from each instance's link list (6.2) |
 | Cancelled passes counted as in-pass | Blocks primary TC, keeps links on | Desired state built only from BOOKED passes |
 | Task marked COMPLETED after failed Yamcs calls | False success | Verify status after each change; fail loudly (6.4) |
+| KSAT TM link shows OK while no telemetry arrives (§3, `TcpTmFrameLink`) | TM lost until an operator cycles the link | Alert on a connected TM path with no frames or no valid frames after AOS (R7.3.12; engineering plan M11, P12) |
 | TC is never enabled on primary at `aos+1` (self-blocked) | No commands on the active pass | Rule for TC: 6.3 |
 | No reference counting for overlapping passes | Links disabled under an active pass | Desired-state computation handles overlap by construction |
 
@@ -339,7 +343,7 @@ Where the controller runs is answered for jTYU (2026-11-24): the **Pass Mgmt mod
 
 ### 6.3 Reconciler (level-triggered, no ON/OFF timers)
 Replaces the current `LINK_MANAGEMENT_ON/OFF` timer pattern. Every 10–30 s, per satellite:
-1. Read the scheduled windows covering `now` (with the margin below). For jTYU these are the comm windows from ISRO's Master Scheduler, which arrive before AOS through Pass Mgmt and name the station (D-25, D-35, ST-D-11), plus the commercial LEOP passes, whose source is still open (feasibility plan §6 Q10). The controller merges all sources into one window list per satellite. For an MPS-driven mission, use BOOKED passes only (`status = 'BOOKED'`).
+1. Read the scheduled windows covering `now` (with the margin below). For the mission these are the comm windows from ISRO's Master Scheduler, which arrive before AOS through Pass Mgmt and name the station (D-25, D-35, ST-D-11), plus the commercial LEOP passes, whose source is still open (feasibility plan §6 Q10). The controller merges all sources into one window list per satellite. For an MPS-driven mission, use BOOKED passes only (`status = 'BOOKED'`).
 2. Compute desired state per instance (primary and secondary):
    - TM and Monitoring links: enabled for antennas with an active pass; disabled otherwise.
    - TC and CFDP: enabled only on primary, and only for at most one antenna. If more than one antenna is active, the pass that reached AOS first keeps TC until its LOS. TC never switches mid-pass. Raise an alert on the overlap.

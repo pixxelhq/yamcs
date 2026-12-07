@@ -38,7 +38,7 @@ Source: `time-tag-queue-plan.md` §6.1. Prefix `TTC`.
 - **TTC-B4** — Affects: link config (`subScheduleId`, `groupId` bytes), simulator boot (`Pus11Service`), tests. Tracker reads width and defaults from link config, never hard-coded. Verify: valid ranges, is 0 valid, default group at boot or must ops send TC[11,22], fixed vs per-operation sub-schedules.
 - **TTC-B5** — Affects: future insert pre-check and count check (plan §7). Nothing in current build. A rejected insert stays `PENDING` until NACK, then drops.
 - **TTC-B6** — Affects: tests (add a 50-entry case), ops sizing note in `pus.rst`. Verify: real per-pass maximum.
-- **TTC-B7a–c** — Affects: TM[11,13] release-time decode (plan §1.6), MDB time parameter, frame config. Verify: owner sign-off in the FSW ICD table; update `jty-fsw-icd-summary.md` §11.
+- **TTC-B7a–c** — Affects: TM[11,13] release-time decode (plan §1.6), MDB time parameter, frame config. Verify: owner sign-off in the FSW ICD table; update `mission-fsw-icd-summary.md` §11.
 
 **Crosscheck steps when answers arrive**
 
@@ -46,6 +46,23 @@ Source: `time-tag-queue-plan.md` §6.1. Prefix `TTC`.
 2. For a wrong assumption, change the code/config listed under Affects.
 3. Re-run `Pus11ScheduleTrackerTest`, `Pus11SummaryReportTest`, `Pus11ScheduleTest`, `examples/pus-frames/tests/test-pus11-reconcile.py`.
 4. Update `time-tag-queue-plan.md` §6.1 and `pus.rst` "Schedule tracker" (B1/B7 caveats).
+
+---
+
+## Link management
+
+Source: `link-management-engineering-plan.md` §2.5. Prefix `LNK`.
+
+| ID | Topic | Assumption used now | Status | Owner |
+|---|---|---|---|---|
+| LNK-K1 | Which link kinds a mission has | Per mission. TM and TC always; CFDP, monitoring and any other kind optional. Only TM and TC are named in code; the rest come from a kind catalog in config | Confirmed 2026-12-07 | User |
+| LNK-K2 | CFDP kind roles | Uplink window, `tcLead`, covered by the active-TC gate, needed for "ready for AOS" when uplink is booked, no no-frames watch | Assumed | PM |
+| LNK-K3 | Monitoring kind roles | Downlink window, `tmLead`, no gate, not needed for "ready for AOS", no no-frames watch | Assumed | PM |
+
+**Details**
+
+- **LNK-K1** — Affects: engineering plan §2.2, §2.3, M1, M4, M7, L2, L10, E7, E8; feasibility verdict and §5.1. The PRD and MCS-DEC-027 still list four kinds; raise with the PM if the PRD should say so.
+- **LNK-K2, LNK-K3** — Affects: the kind catalog defaults (L2) and the path state machine (§2.3). Verify: does a CFDP link failing to connect block "ready for AOS"? Does a dead monitoring link raise an alert, and at what severity (P11)?
 
 ---
 
