@@ -64,6 +64,8 @@ invalidPackets (string)
 invalidPacketsStream (string)
     If ``invalidPackets`` is set to ``DIVERT``, this configures the stream where the packets are sent.
 
+    TM links writing to a stream with ``deduplicate: true`` (see :doc:`../data-management/streams`) drop packets that already arrived within the window, usually over another link. The link API reports the number dropped per link as ``duplicateCount``; for a link with sublinks (such as a frame link and its virtual channels) it includes the sublinks, so it covers the whole path. Resetting the link counters resets it too.
+
 updateSimulationTime (boolean)
     If set to true, the link will update the simulation time using the generation time of each packet received. The SimulationTimeService has to be configured for the instance, otherwise an error will be raised at startup.
 

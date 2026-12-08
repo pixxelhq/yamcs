@@ -80,6 +80,10 @@
         }
         <dt>In count</dt>
         <dd>{{ link.dataInCount | number }}</dd>
+        @if (link.duplicateCount !== undefined) {
+          <dt>Duplicates</dt>
+          <dd>{{ link.duplicateCount | number }}</dd>
+        }
         <dt>Out count</dt>
         <dd>{{ link.dataOutCount | number }}</dd>
         <dt>Detail</dt>

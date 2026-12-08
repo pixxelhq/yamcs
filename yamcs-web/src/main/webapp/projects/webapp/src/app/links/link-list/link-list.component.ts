@@ -45,6 +45,7 @@ export class LinkListComponent
     { id: 'className', label: 'Class name' },
     { id: 'tcActive', label: 'TC active', visible: true },
     { id: 'in', label: 'In count', visible: true },
+    { id: 'duplicates', label: 'Duplicates', visible: true },
     { id: 'out', label: 'Out count', visible: true },
     { id: 'detailedStatus', label: 'Detail', visible: true },
     { id: 'actions', label: '', alwaysVisible: true },

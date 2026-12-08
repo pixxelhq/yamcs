@@ -189,7 +189,7 @@ public abstract class AbstractIntegrationTest {
     }
 
     public static class PacketProvider implements TmPacketDataLink {
-        static volatile PacketProvider[] instance = new PacketProvider[4];
+        static volatile PacketProvider[] instance = new PacketProvider[6];
         RefMdbPacketGenerator mdbPacketGenerator = new RefMdbPacketGenerator();
         YConfiguration config;
         String name;

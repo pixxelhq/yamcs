@@ -36,6 +36,26 @@ The configuration contains an entry for each default stream type:
 
 tm (list)
     contains a list of TM streams. Each stream has an mandatory name, and an optional processor and rootContainer properties. The processor property is used to attach the stream to a specific processor. If no processor is specified, the stream can still be used for example for recording the data in the archive  - this is typical for a dump stream that retrieves non realtime data. The rootContainer property specifies which XTCE container shall be used for processing the packets on this stream. 
+
+    TM streams also accept de-duplication options. Use them when several links deliver the same packets to one stream, for example two ground stations receiving the same satellite at once:
+
+    deduplicate (boolean)
+        If true, a packet whose bytes match a packet already received on this stream within the window, over any link, is dropped before it reaches the stream. Only the first copy updates parameters, alarms, command verifiers, the archive and the packet subscribers. Each link reports how many of its packets were dropped as ``duplicateCount`` in the link API. Default: false.
+
+    deduplicateWindow (number)
+        Seconds after its first arrival that a packet is remembered. The window runs on reception time, not generation time, so stored telemetry with old generation times is handled the same as realtime telemetry. Set it above the largest delay between the paths delivering the same packet. Default: 60.
+
+    deduplicateMaxEntries (integer)
+        Maximum number of packets remembered. When exceeded, the oldest are forgotten first and a warning is logged. Default: 500000.
+
+    .. code-block:: yaml
+
+        streamConfig:
+            tm:
+                - name: tm_realtime
+                  processor: realtime
+                  deduplicate: true
+                  deduplicateWindow: 60
     
 
 tc (list)

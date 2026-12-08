@@ -37,6 +37,9 @@ export interface Link {
   tcActiveGate?: boolean;
   // Active-TC flag. Set only on a gated link and its sublinks.
   tcActive?: boolean;
+  // TM packets dropped as duplicates of a packet already received on the
+  // link's stream. Set only when the stream has de-duplication on.
+  duplicateCount?: number;
 }
 
 export interface ActionInfo {

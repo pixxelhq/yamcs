@@ -12,10 +12,13 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.yamcs.ConfigurationException;
 import org.yamcs.Spec;
 import org.yamcs.StandardTupleDefinitions;
+import org.yamcs.StreamConfig;
+import org.yamcs.StreamConfig.TmStreamConfigEntry;
 import org.yamcs.TmPacket;
 import org.yamcs.ValidationException;
 import org.yamcs.YConfiguration;
@@ -42,6 +45,7 @@ import org.yamcs.tctm.LinkState;
 import org.yamcs.tctm.ParameterDataLink;
 import org.yamcs.tctm.StreamPbParameterSender;
 import org.yamcs.tctm.TcDataLink;
+import org.yamcs.tctm.TmDeduplicator;
 import org.yamcs.tctm.TmPacketDataLink;
 import org.yamcs.time.Instant;
 import org.yamcs.utils.ServiceUtil;
@@ -85,6 +89,12 @@ public class LinkManager {
     Set<LinkListener> linkListeners = new CopyOnWriteArraySet<>();
     final CommandHistoryPublisher cmdHistPublisher;
     Map<Stream, TcStreamSubscriber> tcStreamSubscribers = new HashMap<>();
+    // one per TM stream with deduplicate: true in streamConfig; streams without it map to Optional.empty()
+    private final Map<Stream, Optional<TmDeduplicator>> tmDeduplicators = new HashMap<>();
+    // per link: copies dropped because the same packet already arrived over another link
+    private final Map<String, AtomicLong> duplicateCounts = new ConcurrentHashMap<>();
+    // links whose TM stream has de-duplication on
+    private final Set<String> deduplicatedLinks = ConcurrentHashMap.newKeySet();
 
     // Active-TC gate: links configured with tcActiveGate, and those of them currently active.
     // Not saved in the memento, so nothing is active after a restart.
@@ -202,7 +212,11 @@ public class LinkManager {
                 Stream streamf = tmStream == null ? singleStream : tmStream;
                 if (streamf != null) {
                     InvalidPacketAction ipa = getInvalidPacketAction(link.getName(), linkArgs);
-                    tmLink.setTmSink(tmPacket -> processTmPacket(tmLink, tmPacket, streamf, ipa));
+                    TmDeduplicator dedup = getTmDeduplicator(streamf);
+                    if (dedup != null) {
+                        deduplicatedLinks.add(link.getName());
+                    }
+                    tmLink.setTmSink(tmPacket -> processTmPacket(tmLink, tmPacket, streamf, ipa, dedup));
                 } else {
                     throw new ConfigurationException("No stream configured for the tm link " + link.getName()
                             + ". Please set a stream using the 'tmStream; option");
@@ -267,7 +281,29 @@ public class LinkManager {
         return stream;
     }
 
-    private void processTmPacket(TmPacketDataLink tmLink, TmPacket tmPacket, Stream stream, InvalidPacketAction ipa) {
+    /**
+     * Returns the de-duplicator of a TM stream, or null if the stream does not have {@code deduplicate: true} in
+     * {@code streamConfig}. All links writing to the stream share it.
+     */
+    private synchronized TmDeduplicator getTmDeduplicator(Stream stream) {
+        return tmDeduplicators.computeIfAbsent(stream, s -> {
+            YConfiguration instanceConfig = YamcsServer.getServer().getInstance(yamcsInstance).getConfig();
+            if (!instanceConfig.containsKey("streamConfig")) {
+                return Optional.empty();
+            }
+            TmStreamConfigEntry sce = StreamConfig.getInstance(yamcsInstance).getTmEntry(s.getName());
+            if (sce == null || !sce.isDeduplicate()) {
+                return Optional.empty();
+            }
+            log.info("TM de-duplication on stream {}: window {} ms, at most {} packets", s.getName(),
+                    sce.getDeduplicateWindowMillis(), sce.getDeduplicateMaxEntries());
+            return Optional.of(new TmDeduplicator(s.getName(), sce.getDeduplicateWindowMillis(),
+                    sce.getDeduplicateMaxEntries()));
+        }).orElse(null);
+    }
+
+    private void processTmPacket(TmPacketDataLink tmLink, TmPacket tmPacket, Stream stream, InvalidPacketAction ipa,
+            TmDeduplicator dedup) {
         if (tmPacket.isInvalid()) {
             if (ipa.action == Action.DROP) {
                 return;
@@ -278,6 +314,11 @@ public class LinkManager {
                 ipa.divertStream.emitTuple(t);
                 return;
             } // if action is PROCESS, continue below
+        }
+
+        if (dedup != null && dedup.isDuplicate(tmPacket.getPacket(), tmPacket.getReceptionTime())) {
+            duplicateCounts.computeIfAbsent(tmLink.getName(), k -> new AtomicLong()).incrementAndGet();
+            return;
         }
 
         Instant ertime = tmPacket.getEarthReceptionTime();
@@ -529,9 +570,55 @@ public class LinkManager {
         return owner == null || tcActiveLinks.contains(owner.getName());
     }
 
+    /**
+     * Whether the link, or one of its sublinks, writes TM to a stream with de-duplication on
+     * ({@code deduplicate: true} in {@code streamConfig}).
+     */
+    public boolean isTmDeduplicated(Link link) {
+        if (deduplicatedLinks.contains(link.getName())) {
+            return true;
+        }
+        if (link instanceof AggregatedDataLink agg) {
+            for (Link sub : agg.getSubLinks()) {
+                if (isTmDeduplicated(sub)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Number of TM packets from this link dropped because a copy already arrived over another link (or earlier over
+     * this one) within the de-duplication window. For an aggregated link (e.g. a frame link and its virtual channel
+     * sublinks) this includes its sublinks, so it gives the duplicates of the whole path. Reset with
+     * {@link #resetCounters(String)}.
+     */
+    public long getDuplicateCount(Link link) {
+        AtomicLong c = duplicateCounts.get(link.getName());
+        long n = c == null ? 0 : c.get();
+        if (link instanceof AggregatedDataLink agg) {
+            for (Link sub : agg.getSubLinks()) {
+                n += getDuplicateCount(sub);
+            }
+        }
+        return n;
+    }
+
     public void resetCounters(String linkName) {
         log.debug("received resetCounters for {}", linkName);
-        checkAndGetLink(linkName).resetCounters();
+        Link link = checkAndGetLink(linkName);
+        link.resetCounters();
+        resetDuplicateCounts(link);
+    }
+
+    private void resetDuplicateCounts(Link link) {
+        duplicateCounts.remove(link.getName());
+        if (link instanceof AggregatedDataLink agg) {
+            for (Link sub : agg.getSubLinks()) {
+                resetDuplicateCounts(sub);
+            }
+        }
     }
 
     private void saveMemento() {

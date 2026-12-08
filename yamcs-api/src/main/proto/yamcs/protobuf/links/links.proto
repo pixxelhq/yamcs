@@ -228,4 +228,10 @@ message LinkInfo {
   // is concerned. Set only for a gated link and for the sublinks of one;
   // a sublink follows its gated parent.
   optional bool tcActive = 17;
+
+  // TM packets from this link dropped because the same packet already
+  // arrived within the de-duplication window, usually over another link.
+  // Set only for links whose TM stream has ``deduplicate: true``. For an
+  // aggregated link it includes the counts of its sublinks.
+  optional int64 duplicateCount = 18;
 }

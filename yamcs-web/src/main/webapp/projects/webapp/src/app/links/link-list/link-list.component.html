@@ -170,6 +170,17 @@
           </td>
         </ng-container>
 
+        <ng-container matColumnDef="duplicates">
+          <th mat-header-cell *matHeaderCellDef style="text-align: center">Duplicates</th>
+          <td mat-cell *matCellDef="let row" style="text-align: center">
+            @if (row.link.duplicateCount === undefined) {
+              -
+            } @else {
+              {{ row.link.duplicateCount | number }}
+            }
+          </td>
+        </ng-container>
+
         <ng-container matColumnDef="out">
           <th mat-header-cell *matHeaderCellDef style="text-align: center">Out</th>
           <td mat-cell *matCellDef="let row" style="text-align: center">

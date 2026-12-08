@@ -213,6 +213,9 @@ public class LinksApi extends AbstractLinksApi<Context> {
         if (linkManager.getTcActiveGateOwner(link) != null) {
             b.setTcActive(linkManager.isTcActive(link));
         }
+        if (linkManager.isTmDeduplicated(link)) {
+            b.setDuplicateCount(linkManager.getDuplicateCount(link));
+        }
         if (link instanceof LinkActionProvider) {
             b.clearActions();
             for (var action : ((LinkActionProvider) link).getActions()) {

@@ -32,6 +32,12 @@ public class StreamConfig {
         }
     }
 
+    public static final String DEDUPLICATE_KEY = "deduplicate";
+    public static final String DEDUPLICATE_WINDOW_KEY = "deduplicateWindow";
+    public static final String DEDUPLICATE_MAX_ENTRIES_KEY = "deduplicateMaxEntries";
+    public static final double DEFAULT_DEDUPLICATE_WINDOW_SECONDS = 60;
+    public static final int DEFAULT_DEDUPLICATE_MAX_ENTRIES = 500_000;
+
     List<StreamConfigEntry> entries = new ArrayList<>();
     static Map<String, StreamConfig> instances = new HashMap<>();
     Logger log = LoggerFactory.getLogger(this.getClass().getName());
@@ -113,7 +119,21 @@ public class StreamConfig {
                     throw new ConfigurationException("Unknown sequence container: " + containerName);
                 }
             }
-            entry = new TmStreamConfigEntry(streamName, processor, rootContainer, async);
+            var tmEntry = new TmStreamConfigEntry(streamName, processor, rootContainer, async);
+            tmEntry.deduplicate = streamConf.getBoolean(DEDUPLICATE_KEY, false);
+            tmEntry.deduplicateWindowMillis = Math.round(
+                    streamConf.getDouble(DEDUPLICATE_WINDOW_KEY, DEFAULT_DEDUPLICATE_WINDOW_SECONDS) * 1000);
+            tmEntry.deduplicateMaxEntries = streamConf.getInt(DEDUPLICATE_MAX_ENTRIES_KEY,
+                    DEFAULT_DEDUPLICATE_MAX_ENTRIES);
+            if (tmEntry.deduplicateWindowMillis <= 0) {
+                throw new ConfigurationException(
+                        "Stream " + streamName + ": " + DEDUPLICATE_WINDOW_KEY + " must be positive");
+            }
+            if (tmEntry.deduplicateMaxEntries <= 0) {
+                throw new ConfigurationException(
+                        "Stream " + streamName + ": " + DEDUPLICATE_MAX_ENTRIES_KEY + " must be positive");
+            }
+            entry = tmEntry;
         } else if (type == StandardStreamType.TC) {
             if (streamConf.containsKey("tcPatterns")) {
                 List<String> patterns = streamConf.getList("tcPatterns");
@@ -238,6 +258,10 @@ public class StreamConfig {
         boolean async;
         // root container used for telemetry processing
         SequenceContainer rootContainer;
+        // drop packets already received on this stream within the window (one copy per packet across links)
+        boolean deduplicate = false;
+        long deduplicateWindowMillis = Math.round(DEFAULT_DEDUPLICATE_WINDOW_SECONDS * 1000);
+        int deduplicateMaxEntries = DEFAULT_DEDUPLICATE_MAX_ENTRIES;
 
         public TmStreamConfigEntry(String name, String processor,
                 SequenceContainer rootContainer, boolean async) {
@@ -257,6 +281,22 @@ public class StreamConfig {
         public boolean isAsync() {
 
             return async;
+        }
+
+        /**
+         * Whether a TM packet that already arrived on this stream within the window, over any link, is dropped
+         * before it reaches the stream.
+         */
+        public boolean isDeduplicate() {
+            return deduplicate;
+        }
+
+        public long getDeduplicateWindowMillis() {
+            return deduplicateWindowMillis;
+        }
+
+        public int getDeduplicateMaxEntries() {
+            return deduplicateMaxEntries;
         }
     }
 

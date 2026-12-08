@@ -18,6 +18,12 @@
     {{ link.dataInCount | number }}
   </ya-attr>
 
+  @if (link.duplicateCount !== undefined) {
+    <ya-attr label="Duplicates">
+      {{ link.duplicateCount | number }}
+    </ya-attr>
+  }
+
   <ya-attr label="Out count">
     {{ link.dataOutCount | number }}
   </ya-attr>
