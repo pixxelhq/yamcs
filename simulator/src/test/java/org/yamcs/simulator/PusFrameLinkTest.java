@@ -3,6 +3,9 @@ package org.yamcs.simulator;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -100,6 +103,55 @@ class PusFrameLinkTest {
         assertEquals(2, simulator.packets.size());
         assertArrayEquals(first, simulator.packets.get(0));
         assertArrayEquals(second, simulator.packets.get(1));
+    }
+
+    @Test
+    void tcFramesFromEveryStationPortReachOneReceiver() {
+        var simulator = new RecordingSimulator();
+        var link = new UdpTcFrameLink(simulator, 10118, null, TcPacketFactory.PUS_PACKET_FACTORY, TcEncoding.RAW,
+                true, 64, 1);
+        link.setExtraPorts(List.of(10128));
+        byte[] first = { 0x18, 1, (byte) 0xC0, 0, 0, 8, 0x20, 17, 1, 0, 0, 0, 0, 0, 0 };
+        byte[] second = { 0x18, 1, (byte) 0xC0, 1, 0, 8, 0x20, 17, 1, 0, 0, 0, 0, 0, 0 };
+
+        byte[] f1 = tcFrame(first, true, 1);
+        link.processDatagram(10118, f1, 0, f1.length);
+        assertEquals(10118, link.getLastPort());
+        byte[] f2 = tcFrame(second, true, 1);
+        link.processDatagram(10128, f2, 0, f2.length);
+
+        assertEquals(2, simulator.commands);
+        assertArrayEquals(second, simulator.lastCommand);
+        assertEquals(1, link.getFrameCount(10118));
+        assertEquals(1, link.getFrameCount(10128));
+        assertEquals(10128, link.getLastPort());
+    }
+
+    @Test
+    void tmFramesAreCopiedToEveryStationPort() throws Exception {
+        try (var stationA = new DatagramSocket(0, InetAddress.getLoopbackAddress());
+                var stationB = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            stationA.setSoTimeout(5000);
+            stationB.setSoTimeout(5000);
+            var link = new UdpTmFrameLink(1, "TM", "127.0.0.1", stationA.getLocalPort(), 64, 1, () -> 0, null);
+            link.setExtraPorts(List.of(stationB.getLocalPort()));
+            link.startUp();
+            try {
+                link.runOneIteration(); // no data queued: sends one idle frame
+                byte[] a = receive(stationA);
+                byte[] b = receive(stationB);
+                assertEquals(64, a.length);
+                assertArrayEquals(a, b);
+            } finally {
+                link.socket.close();
+            }
+        }
+    }
+
+    private static byte[] receive(DatagramSocket socket) throws Exception {
+        var dp = new DatagramPacket(new byte[2048], 2048);
+        socket.receive(dp);
+        return Arrays.copyOfRange(dp.getData(), dp.getOffset(), dp.getOffset() + dp.getLength());
     }
 
     private static void deliver(UdpTcFrameLink link, byte[] frame) {

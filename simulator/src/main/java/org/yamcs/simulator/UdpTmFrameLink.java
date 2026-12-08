@@ -6,6 +6,7 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
@@ -51,6 +52,8 @@ public class UdpTmFrameLink extends AbstractScheduledService {
     int lastVcSent; // switches between 0 and 1 so we don't send always from the same vc
 
     InetAddress addr;
+    // more ground stations: every frame is also sent to these ports on the same host
+    List<Integer> extraPorts = List.of();
     IntSupplier clcwSupplier;
 
     public UdpTmFrameLink(int scid, String frameType, String host, int port, int frameLength, double framesPerSec,
@@ -94,6 +97,24 @@ public class UdpTmFrameLink extends AbstractScheduledService {
                 builders[i] = new UslpVcSender(scid, i, frameLength, true, maybeSdls);
             }
             idleFrameBuilder = new UslpVcSender(scid, 63, frameLength, true, maybeSdls);
+        }
+    }
+
+    /**
+     * Sends a copy of every frame to each of these ports as well, on the same host. Simulates several ground stations
+     * receiving the same satellite at once. Call before the service starts.
+     */
+    public void setExtraPorts(List<Integer> ports) {
+        this.extraPorts = List.copyOf(ports);
+        if (!extraPorts.isEmpty()) {
+            log.info("TM frames go to port {} and also to ports {}", port, extraPorts);
+        }
+    }
+
+    private void send(byte[] data) throws IOException {
+        socket.send(new DatagramPacket(data, data.length, addr, port));
+        for (int p : extraPorts) {
+            socket.send(new DatagramPacket(data, data.length, addr, p));
         }
     }
 
@@ -145,7 +166,7 @@ public class UdpTmFrameLink extends AbstractScheduledService {
             idleFrameBuilder.setCLCW(clcwSupplier.getAsInt());
         }
         byte[] idleData = idleFrameBuilder.getIdleFrame();
-        socket.send(new DatagramPacket(idleData, idleData.length, addr, port));
+        send(idleData);
         if (idleFrameBuilder instanceof TmVcSender) {
             idleFrameBuilder.clearSecurityFields();
         }
@@ -159,7 +180,7 @@ public class UdpTmFrameLink extends AbstractScheduledService {
 
         byte[] data = vcb.getFrame();
 
-        socket.send(new DatagramPacket(data, data.length, addr, port));
+        send(data);
         vcb.reset();
     }
 

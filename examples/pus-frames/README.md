@@ -54,6 +54,28 @@ python3 examples/pus-frames/tests/test-pus11-embedded.py
 python3 examples/pus-frames/tests/test-pus19-embedded.py
 ```
 
+## Two ground stations (`pus-frames-2gs`)
+
+The example also starts a second instance, `pus-frames-2gs`, with its own simulator. It models two
+ground stations tracking the satellite at once (see `etc/yamcs.pus-frames-2gs.yaml`):
+
+- **TM:** the simulator sends every TM frame to two UDP ports (`frame.tmExtraPorts`), received by
+  `STATION_A_TM` (10117) and `STATION_B_TM` (10127). Both write to `tm_realtime`, which has
+  `deduplicate: true`: each packet is processed and archived once, and each link reports the copies
+  it lost as `duplicateCount` (the "Duplicates" column on the links page).
+- **TC:** the simulator listens on two UDP ports (`frame.tcExtraPorts`) that feed one on-board
+  receiver. `STATION_A_TC` (10118) and `STATION_B_TC` (10128) both have `tcActiveGate: true`, so
+  commands go only through the link marked active (link menu "Activate TC", or
+  `POST /api/links/pus-frames-2gs/{link}:activateTc`). Nothing is active after a start. COP-1 is
+  off: one FOP per station would desynchronise the on-board FARM at a TC switch. The simulator logs
+  `TC uplink moved from port ... to port ...` when the uplink changes station.
+
+The end-to-end check drives both features:
+
+```
+python3 examples/pus-frames/tests/test-two-stations.py
+```
+
 ## Notes
 
 - This example demonstrates ST[11] (time-based scheduling). The [`pus`](../pus) example

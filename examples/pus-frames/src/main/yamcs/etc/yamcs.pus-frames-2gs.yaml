@@ -1,0 +1,189 @@
+# Two ground stations tracking one satellite at once.
+#
+# Same PUS simulator and MDB as the pus-frames instance, run as a second simulator on other ports:
+#   - TM: the simulator sends every TM frame to two UDP ports, one per station
+#     (STATION_A_TM on 10117, STATION_B_TM on 10127). Both links write to tm_realtime, which has
+#     deduplicate: true, so each packet is processed and archived once whichever station delivers it
+#     first. Each link reports the copies it lost as duplicateCount.
+#   - TC: the simulator listens on two UDP ports, both feeding its one on-board receiver
+#     (STATION_A_TC to 10118, STATION_B_TC to 10128). Both links have tcActiveGate: true, so commands
+#     go only through the link marked active (:activateTc). Nothing is active after a start.
+#     COP-1 is off (BD frames): two FOPs, one per station, would each keep their own V(S) and the
+#     on-board FARM would reject frames after a TC switch.
+#
+# The e2e script tests/test-two-stations.py drives this instance.
+services:
+  - class: org.yamcs.archive.XtceTmRecorder
+  - class: org.yamcs.archive.ParameterRecorder
+  - class: org.yamcs.archive.AlarmRecorder
+  - class: org.yamcs.archive.EventRecorder
+  - class: org.yamcs.archive.ReplayServer
+  - class: org.yamcs.time.TimeCorrelationService
+    name: tco0
+    args:
+       onboardDelay: 0.02
+       accuracy: 0.5
+       validity: 1.0
+       defaultTof: 0.001
+       numSamples: 4
+       saveCoefficients: false
+  - class: org.yamcs.ProcessorCreatorService
+    args:
+      name: "realtime"
+      type: "realtime"
+  - class: org.yamcs.archive.CommandHistoryRecorder
+  - class: org.yamcs.simulator.SimulatorCommander
+    args:
+      type: pus
+      pus:
+        pus11:
+          subScheduleId: {bytes: 1, default: 1}
+          groupId: {bytes: 1, default: 1}
+      frame:
+        type: TM
+        tmHost: localhost
+        tmPort: 10117
+        # station B receives a copy of every TM frame
+        tmExtraPorts: [10127]
+        tmFrameLength: 1115
+        tmFrameFreq: 10
+        tcPort: 10118
+        # station B can uplink too; both ports feed the same on-board receiver
+        tcExtraPorts: [10128]
+
+dataLinks:
+  - name: STATION_A_TM
+    class: org.yamcs.tctm.ccsds.UdpTmFrameLink
+    port: 10117
+    frameType: "TM"
+    spacecraftId: 0xAB
+    frameLength: 1115
+    frameHeaderErrorControlPresent: false
+    insertZoneLength: 0
+    errorDetection: CRC16
+    goodFrameStream: "good_frame_stream"
+    badFrameStream: "bad_frame_stream"
+    virtualChannels:
+      - vcId: 0
+        ocfPresent: true
+        service: "PACKET"
+        maxPacketLength: 2048
+        stream: "tm_realtime"
+        packetPreprocessorClassName: org.yamcs.pus.PusPacketPreprocessor
+        packetPreprocessorArgs:
+            errorDetection:
+               type: CRC-16-CCIIT
+            timeEncoding:
+               type: CUC
+               epoch: NONE
+            pktTimeOffset: 13
+            timePktTimeOffset: 7
+            # only one station feeds time correlation; two would give two samples per time packet
+            performTimeCorrelation: true
+            goodFrameStream: "good_frame_stream"
+            tcoService: tco0
+
+  - name: STATION_B_TM
+    class: org.yamcs.tctm.ccsds.UdpTmFrameLink
+    port: 10127
+    frameType: "TM"
+    spacecraftId: 0xAB
+    frameLength: 1115
+    frameHeaderErrorControlPresent: false
+    insertZoneLength: 0
+    errorDetection: CRC16
+    virtualChannels:
+      - vcId: 0
+        ocfPresent: true
+        service: "PACKET"
+        maxPacketLength: 2048
+        stream: "tm_realtime"
+        packetPreprocessorClassName: org.yamcs.pus.PusPacketPreprocessor
+        packetPreprocessorArgs:
+            errorDetection:
+               type: CRC-16-CCIIT
+            timeEncoding:
+               type: CUC
+               epoch: NONE
+            pktTimeOffset: 13
+            timePktTimeOffset: 7
+            tcoService: tco0
+
+  - name: STATION_A_TC
+    class: org.yamcs.tctm.ccsds.UdpTcFrameLink
+    host: localhost
+    port: 10118
+    tcActiveGate: true
+    spacecraftId: 0xAB
+    maxFrameLength: 1024
+    cltuEncoding: BCH
+    errorDetection: CRC16
+    virtualChannels: &tcVirtualChannels
+      - vcId: 0
+        service: "PACKET"
+        stream: "tc_realtime"
+        useCop1: false
+        commandPostprocessorClassName: org.yamcs.pus.PusCommandPostprocessor
+        commandPostprocessorArgs:
+            # one sequence counter for both stations, so a TC switch does not break the sequence
+            seqCounterName: pus-tc
+            spareBytes: 4
+            errorDetection:
+                type: CRC-16-CCIIT
+            timeEncoding:
+                implicitPField: false
+                pField: 0x2f
+            tcoService: tco0
+            pus11Apid: 1
+            embeddedTcCrc: true
+            pus11:
+                subScheduleId:
+                    bytes: 1
+                    default: 1
+                groupId:
+                    bytes: 1
+                    default: 1
+
+  - name: STATION_B_TC
+    class: org.yamcs.tctm.ccsds.UdpTcFrameLink
+    host: localhost
+    port: 10128
+    tcActiveGate: true
+    spacecraftId: 0xAB
+    maxFrameLength: 1024
+    cltuEncoding: BCH
+    errorDetection: CRC16
+    virtualChannels: *tcVirtualChannels
+
+mdb:
+  - type: "xtce"
+    spec: "mdb/dt.xml"
+  - type: "xtce"
+    spec: "mdb/pus.xml"
+  - type: "xtce"
+    spec: "mdb/pus5.xml"
+  - type: "xtce"
+    spec: "mdb/pus11.xml"
+  - type: "xtce"
+    spec: "mdb/pus17.xml"
+  - type: "xtce"
+    spec: "mdb/pus19.xml"
+  - type: "xtce"
+    spec: "mdb/landing.xml"
+
+streamConfig:
+  tm:
+    - name: "tm_realtime"
+      processor: "realtime"
+      deduplicate: true
+      deduplicateWindow: 10
+  invalidTm: "invalid_tm_stream"
+  cmdHist: ["cmdhist_realtime", "cmdhist_dump"]
+  event: ["events_realtime", "events_dump"]
+  param: ["pp_realtime", "sys_param", "proc_param"]
+  parameterAlarm: ["alarms_realtime"]
+  eventAlarm: ["event_alarms_realtime"]
+  tc:
+    - name: "tc_realtime"
+      processor: "realtime"
+  sqlFile: "etc/extra_streams.sql"

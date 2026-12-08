@@ -1,6 +1,8 @@
 package org.yamcs.simulator;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.yamcs.simulator.pus.PusPacketConfig;
 
@@ -38,6 +40,14 @@ public class SimulatorArgs {
 
     @Parameter(names = "--tc-frame-port", description = "the UDP port where the simulator listens for TC frames")
     public int tcFramePort = 10018;
+
+    @Parameter(names = "--tm-frame-extra-ports", description = "more UDP ports, on the TM frame host, that each get a "
+            + "copy of every TM frame (more ground stations receiving the same satellite)")
+    public List<Integer> tmFrameExtraPorts = new ArrayList<>();
+
+    @Parameter(names = "--tc-frame-extra-ports", description = "more UDP ports where the simulator listens for TC "
+            + "frames (more ground stations able to uplink); all feed the same on-board receiver")
+    public List<Integer> tcFrameExtraPorts = new ArrayList<>();
 
     @Parameter(names = "--tc-frame-encoding", description = "TC frame UDP encoding: BCH, LDPC64, LDPC256 or RAW")
     public String tcFrameEncoding = "BCH";

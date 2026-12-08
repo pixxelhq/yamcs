@@ -58,10 +58,12 @@ Source: `link-management-engineering-plan.md` §2.5. Prefix `LNK`.
 | LNK-K1 | Which link kinds a mission has | Per mission. TM and TC always; CFDP, monitoring and any other kind optional. Only TM and TC are named in code; the rest come from a kind catalog in config | Confirmed 2026-12-07 | User |
 | LNK-K2 | CFDP kind roles | Uplink window, `tcLead`, covered by the active-TC gate, needed for "ready for AOS" when uplink is booked, no no-frames watch | Assumed | PM |
 | LNK-K3 | Monitoring kind roles | Downlink window, `tmLead`, no gate, not needed for "ready for AOS", no no-frames watch | Assumed | PM |
+| LNK-M2a | TM de-duplication window | 60 s of reception time, at most 500 000 packets remembered. Must exceed the largest delay between two providers delivering the same packet | Assumed | Operators |
 
 **Details**
 
 - **LNK-K1** — Affects: engineering plan §2.2, §2.3, M1, M4, M7, L2, L10, E7, E8; feasibility verdict and §5.1. The PRD and MCS-DEC-027 still list four kinds; raise with the PM if the PRD should say so.
+- **LNK-M2a** — Affects: `deduplicateWindow` in the mission's `streamConfig` (engineering plan §3 M2). Verify: measure the arrival-time gap for the same packet over two providers in an overlap pass. Too short a window lets a late copy through and double-triggers parameters and verifiers.
 - **LNK-K2, LNK-K3** — Affects: the kind catalog defaults (L2) and the path state machine (§2.3). Verify: does a CFDP link failing to connect block "ready for AOS"? Does a dead monitoring link raise an alert, and at what severity (P11)?
 
 ---

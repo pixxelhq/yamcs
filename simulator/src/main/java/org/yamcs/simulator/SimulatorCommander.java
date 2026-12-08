@@ -77,6 +77,9 @@ public class SimulatorCommander extends ProcessRunner {
         frameSpec.addOption("tmFrameLength", OptionType.INTEGER);
         frameSpec.addOption("tmFrameFreq", OptionType.FLOAT);
         frameSpec.addOption("tcPort", OptionType.INTEGER);
+        // more ground stations: TM frames are copied to each extra port, TC frames are accepted on each extra port
+        frameSpec.addOption("tmExtraPorts", OptionType.LIST).withElementType(OptionType.INTEGER);
+        frameSpec.addOption("tcExtraPorts", OptionType.LIST).withElementType(OptionType.INTEGER);
         frameSpec.addOption("tcEncoding", OptionType.STRING);
         frameSpec.addOption("tcMaxFrameLength", OptionType.INTEGER);
         frameSpec.addOption("tcErrorDetection", OptionType.STRING).withChoices("CRC16", "NONE");
@@ -225,6 +228,16 @@ public class SimulatorCommander extends ProcessRunner {
                         .map(e -> e.getKey() + "=" + e.getValue())
                         .toList();
                 cmdl.addAll(Arrays.asList("--encryption-args", String.join(":", sArgs)));
+            }
+
+            for (String key : List.of("tmExtraPorts", "tcExtraPorts")) {
+                if (frameArgs.containsKey(key)) {
+                    List<Integer> ports = frameArgs.getList(key);
+                    if (!ports.isEmpty()) {
+                        cmdl.add(key.equals("tmExtraPorts") ? "--tm-frame-extra-ports" : "--tc-frame-extra-ports");
+                        cmdl.add(ports.stream().map(String::valueOf).collect(Collectors.joining(",")));
+                    }
+                }
             }
 
             int uslpTcFramePort = frameArgs.getInt("uslpTcPort", defaultOptions.uslpTcFramePort);
@@ -583,6 +596,7 @@ public class SimulatorCommander extends ProcessRunner {
             int expectedScid = simulator instanceof PusSimulator ? runtimeOptions.scid : -1;
             UdpTcFrameLink tcFrameLink = new UdpTcFrameLink(simulator, runtimeOptions.tcFramePort, maybeSdlsTc,
                     pktFactory, tcEncoding, tcFrameCrc, runtimeOptions.tcMaxFrameLength, expectedScid);
+            tcFrameLink.setExtraPorts(runtimeOptions.tcFrameExtraPorts);
 
             UdpUslpFrameLink uslpFrameLink = null;
             if (simulator instanceof ColSimulator colSimulator) {
@@ -600,6 +614,7 @@ public class SimulatorCommander extends ProcessRunner {
                     runtimeOptions.tmFrameHost, runtimeOptions.tmFramePort, runtimeOptions.tmFrameLength,
                     runtimeOptions.tmFrameFreq,
                     clcwSupplier, maybeSdlsTm, runtimeOptions.tmOcfPresent, tmFrameCrc);
+            frameLink.setExtraPorts(runtimeOptions.tmFrameExtraPorts);
 
             services.add(tcFrameLink);
             services.add(frameLink);

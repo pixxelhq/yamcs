@@ -6,6 +6,9 @@ services:
 # instance specific properties go into the file yamcs.{instance}.yaml
 instances:
   - pus-frames
+  # two ground stations on one satellite: TM de-duplication and the active-TC gate
+  # (see yamcs.pus-frames-2gs.yaml and tests/test-two-stations.py)
+  - pus-frames-2gs
 
 dataDir: /storage/yamcs-data
 

@@ -3,6 +3,11 @@ package org.yamcs.simulator;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +26,9 @@ import com.google.common.util.concurrent.AbstractExecutionThreadService;
  * <p>
  *
  * It receives TCs as CLTUs via UDP (one UDP frame = one CLTU)
+ * <p>
+ * Besides the main port it can listen on extra ports, one per simulated ground station. All ports feed the same
+ * on-board receiver (VC handlers, FARM), as a satellite has one receiver whichever station uplinks.
  *
  */
 public class UdpTcFrameLink extends AbstractExecutionThreadService {
@@ -42,6 +50,11 @@ public class UdpTcFrameLink extends AbstractExecutionThreadService {
     boolean ldpcTailSeq; // if enc is LDPC64 or LDPC256
     TcVcFrameLink[] vcHandlers;
     int[] clcw;
+
+    List<Integer> extraPorts = List.of();
+    private final List<DatagramSocket> extraSockets = new ArrayList<>();
+    private final Map<Integer, AtomicLong> framesPerPort = new ConcurrentHashMap<>();
+    private int lastPort = -1;
 
     public UdpTcFrameLink(ColSimulator simulator, int port, SdlsSecurityAssociation maybeSdls) {
         this(simulator, port, maybeSdls, TcPacketFactory.COL_PACKET_FACTORY, TcEncoding.BCH);
@@ -70,18 +83,81 @@ public class UdpTcFrameLink extends AbstractExecutionThreadService {
         clcw = new int[] { vcHandlers[0].getCLCW() };
     }
 
+    /**
+     * Also listen for TC frames on these ports (more ground stations). Call before the service starts.
+     */
+    public void setExtraPorts(List<Integer> ports) {
+        this.extraPorts = List.copyOf(ports);
+    }
+
     @Override
     public void startUp() throws IOException {
         socket = new DatagramSocket(port);
+        for (int p : extraPorts) {
+            DatagramSocket s = new DatagramSocket(p);
+            extraSockets.add(s);
+            Thread t = new Thread(() -> receiveLoop(s, p), "tc-frame-port-" + p);
+            t.setDaemon(true);
+            t.start();
+        }
+        if (!extraPorts.isEmpty()) {
+            log.info("Listening for TC frames on port {} and also on ports {}", port, extraPorts);
+        }
     }
 
     @Override
     protected void run() throws Exception {
         while (isRunning()) {
             socket.receive(datagram);
-            processDatagram(datagram.getData(), datagram.getOffset(), datagram.getLength());
+            processDatagram(port, datagram.getData(), datagram.getOffset(), datagram.getLength());
         }
 
+    }
+
+    private void receiveLoop(DatagramSocket s, int p) {
+        DatagramPacket dp = new DatagramPacket(new byte[2048], 2048);
+        while (!s.isClosed()) {
+            try {
+                s.receive(dp);
+            } catch (IOException e) {
+                if (!s.isClosed()) {
+                    log.warn("Error receiving TC frames on port {}: {}", p, e.getMessage());
+                }
+                return;
+            }
+            processDatagram(p, dp.getData(), dp.getOffset(), dp.getLength());
+        }
+    }
+
+    /**
+     * Processes a datagram received on the given port. Synchronized: all ports share one on-board receiver.
+     */
+    synchronized void processDatagram(int fromPort, byte[] data, int offset, int length) {
+        framesPerPort.computeIfAbsent(fromPort, k -> new AtomicLong()).incrementAndGet();
+        if (fromPort != lastPort) {
+            if (lastPort == -1) {
+                log.info("TC uplink on port {}", fromPort);
+            } else {
+                log.info("TC uplink moved from port {} to port {}", lastPort, fromPort);
+            }
+            lastPort = fromPort;
+        }
+        processDatagram(data, offset, length);
+    }
+
+    /**
+     * @return the number of datagrams received on the given port
+     */
+    public long getFrameCount(int fromPort) {
+        AtomicLong c = framesPerPort.get(fromPort);
+        return c == null ? 0 : c.get();
+    }
+
+    /**
+     * @return the port of the last datagram received, or -1 if none
+     */
+    public synchronized int getLastPort() {
+        return lastPort;
     }
 
     void processDatagram(byte[] data, int offset, int length) {
@@ -249,6 +325,9 @@ public class UdpTcFrameLink extends AbstractExecutionThreadService {
     protected void triggerShutdown() {
         if (socket != null) {
             socket.close();
+        }
+        for (DatagramSocket s : extraSockets) {
+            s.close();
         }
     }
 }

@@ -258,7 +258,6 @@ Single list of everything still open across the three link-management plans, as 
 | E2 | Layer state store (overrides, commanding MCS, alert acks, audit). | Embedded DB replicated to a standby; no cloud services (R7.2.1). | Layer build, P1 |
 | E3 | What "connected" means per provider (PRD Appendix A, all TBD). | Engineering plan §5.3 proposal. | R7.1.3, ready-for-AOS state |
 | E5 | Ack-able layer alerts inside the MCS (R7.3.2). | Layer-owned alarm state, mirrored to each MCS as event + alarm. | Alerts |
-| E6 | De-duplication key for TM over two paths (R7.3.1). | Must hold for stored-TM dumps with old gentimes; verify on a dump. | M2 |
 | E8 | Status and alerts to the MCS: push or pull (MCS-DEC-037). | Push events and alarms on change; station monitoring already reaches the MCS through its own links. | M8 |
 | E9 | Tamper detection for the audit log (R7.7.3). | Hash chain; head hash copied outside the layer's store. | L8 |
 | E10 | How each MCS detects the layer has stopped (R7.3.8). | Layer heartbeat into each MCS; MCS-side watchdog raises the alert. | M10 |
@@ -314,6 +313,7 @@ Check these only if the new design reuses the code concerned.
 | Station additions | Updated 2026-12-01: a request in the layer (form per provider; removals and uplink/downlink toggles too), approved by a GSS engineer; the system writes every config file; the engineer then restarts the MCS in a pass gap. MPS-driven gap restart later. No `addLink`/`removeLink` in V1. | 2026-12-01 | MCS-DEC-035, MCS-DEC-036 |
 | P2: layer down at LOS of the TC pass | Each MCS alerts when the layer stops; operators then control links and mark TC active in the MCS (SOP). After a restart the layer takes the MCS state as truth. Expiry-flag proposal dropped. | 2026-12-01 | MCS-DEC-040, MCS-DEC-041 |
 | E7: station change to config | The user enters the new connection on a layer frontend page; the layer imports and formats it into each MCS's config (one generator, per-provider templates, versioned) and makes it usable at the restart. No hand-edited MCS config. Host paths follow placement (P1, deferred). | 2026-12-07 | Engineering plan §5.2 E7, L10 |
+| E6: TM de-dup key | 128-bit hash of the packet bytes; window on reception time, so stored TM with old gentimes works. Built as the `deduplicate` TM stream option (engineering plan §3 M2). Still to verify against a real stored dump over two stations. | 2026-12-07 | Engineering plan §5.2 E6, M2 |
 | E4: pass id on TM/TC | Dropped: theme 7.7 covers only the layer's link-action log; TM/TC tagging removed. | 2026-12-01 | MCS-DEC-038 |
 | Status to MOS | Nothing is sent to MOS; it reads TC path status from the layer API before a bit-rate change. | 2026-12-01 | MCS-DEC-037 |
 | Operator link control (was M9 lock-down) | Operators keep `ControlLinks` for the fallback; layer-only control in normal operation is an SOP. | 2026-12-01 | MCS-DEC-040, MCS-DEC-041 |
