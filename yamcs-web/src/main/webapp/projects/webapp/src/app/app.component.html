@@ -32,9 +32,12 @@
         <app-search-input matTooltip="Search (/)" />
       }
 
-      <a mat-icon-button routerLink="storage" matTooltip="Storage">
-        <mat-icon class="icon22">perm_media</mat-icon>
-      </a>
+      <!-- PIXXEL: only for users who may see some bucket -->
+      @if (user$ | async | mayAccessStorage) {
+        <a mat-icon-button routerLink="storage" matTooltip="Storage">
+          <mat-icon class="icon22">perm_media</mat-icon>
+        </a>
+      }
 
       @if (user$ | async | mayAccessAdminArea) {
         <a mat-icon-button routerLink="admin" matTooltip="Admin area">

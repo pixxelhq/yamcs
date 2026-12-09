@@ -129,6 +129,7 @@ import { FormatBytesPipe } from './pipes/format-bytes.pipe';
 import { HexDumpPipe } from './pipes/hex-dump.pipe';
 import { HexPipe } from './pipes/hex.pipe';
 import { MayAccessAdminAreaPipe } from './pipes/may-access-admin-area.pipe';
+import { MayAccessStoragePipe } from './pipes/may-access-storage.pipe'; // PIXXEL
 import { MemberPathPipe } from './pipes/member-path.pipe';
 import { MillisDurationPipe } from './pipes/millis-duration.pipe';
 import { NanosDurationPipe } from './pipes/nanos-duration.pipe';
@@ -165,6 +166,7 @@ const pipes = [
   HexDumpPipe,
   HexPipe,
   MayAccessAdminAreaPipe,
+  MayAccessStoragePipe, // PIXXEL
   MemberPathPipe,
   MillisDurationPipe,
   NanosDurationPipe,

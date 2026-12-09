@@ -2,6 +2,11 @@
   <app-admin-toolbar label="Roles" />
 
   <ya-panel>
+    @if (externalAuthorization) {
+      <ya-warning-message>
+        Roles and their privileges are managed in {{ externalAuthorization.source }}, not in Yamcs.
+      </ya-warning-message>
+    }
     <ya-filter-bar>
       <ya-search-filter [formControl]="filterControl" placeholder="Filter roles" />
     </ya-filter-bar>
