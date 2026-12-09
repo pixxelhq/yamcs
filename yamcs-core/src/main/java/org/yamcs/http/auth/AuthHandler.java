@@ -24,6 +24,7 @@ import org.yamcs.http.UnauthorizedException;
 import org.yamcs.http.api.IamApi;
 import org.yamcs.http.auth.TokenStore.RefreshResult;
 import org.yamcs.protobuf.AuthInfo;
+import org.yamcs.protobuf.ExternalAuthorizationInfo;
 import org.yamcs.protobuf.LogoutResponse;
 import org.yamcs.protobuf.OpenIDConnectInfo;
 import org.yamcs.protobuf.TokenResponse;
@@ -247,6 +248,12 @@ public class AuthHandler extends BodyHandler {
 
                 infob.setOpenid(openidb.build());
             }
+        }
+        // PIXXEL: tell clients that roles and privileges cannot be edited in Yamcs
+        var authority = getSecurityStore().getAuthorizationAuthority();
+        if (authority != null) {
+            infob.setExternalAuthorization(ExternalAuthorizationInfo.newBuilder()
+                    .setSource(authority.getAuthorizationSource()));
         }
         return infob.build();
     }

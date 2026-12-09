@@ -160,6 +160,13 @@ public class User extends Account {
         roles.remove(role);
     }
 
+    /**
+     * PIXXEL: whether a role was granted by an AuthModule at login, rather than assigned in the directory.
+     */
+    public boolean isExternalRole(String role) {
+        return externalRoles.contains(role);
+    }
+
     public boolean isSuperuser() {
         return superuser;
     }
