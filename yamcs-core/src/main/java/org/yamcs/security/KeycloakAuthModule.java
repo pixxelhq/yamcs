@@ -50,6 +50,9 @@ public class KeycloakAuthModule extends OpenIDAuthModule implements Authorizatio
     public Spec getSpec() {
         var spec = super.getSpec();
         spec.getOption("issuer").withRequired(true);
+        // Several applications share one realm, so one Keycloak session covers all of them. Signing out of Yamcs leaves
+        // that session alone and only takes Yamcs out of it.
+        spec.getOption("endSessionOnLogout").withDefault(false);
         spec.addOption("mission", OptionType.STRING).withRequired(true);
         spec.addOption("rolesClient", OptionType.LIST_OR_ELEMENT).withElementType(OptionType.STRING)
                 .withDefault("yamcs");

@@ -43,6 +43,16 @@ endSessionEndpoint (string)
 
     This URL must be accessible by clients.
 
+revocationEndpoint (string)
+    The URL of the token revocation endpoint of the OpenID server (RFC 7009). Used when ``endSessionOnLogout`` is ``false``. If set together with ``issuer``, this value overrides the discovered ``revocation_endpoint``.
+
+    This URL must be accessible by Yamcs itself.
+
+endSessionOnLogout (boolean)
+    Whether signing out of Yamcs also ends the session at the OpenID server. If ``true``, the user is redirected to end the session there (see `RP-Initiated Logout`_), which signs them out of every other application in that session too. If ``false``, Yamcs revokes only its own refresh token at the OpenID server (see `Signing Out of Yamcs Only`_), and the session stays for the other applications.
+
+    Default: ``true``
+
 jwksUri (string)
     The URL of the JSON Web Key Set of the OpenID server, containing the keys with which the OpenID server signs its tokens. Yamcs uses these keys to verify the Logout Tokens received through `Back-channel Logout`_. If set together with ``issuer``, this value overrides the discovered ``jwks_uri``.
 
@@ -118,6 +128,20 @@ The ``post_logout_redirect_uri`` is the root URL of the Yamcs web interface (for
 If no end session endpoint is available, signing out of Yamcs does not end the session at the OpenID server.
 
 For sessions established through this AuthModule, this redirect takes precedence over the ``logoutRedirectUrl`` option of the Yamcs web interface.
+
+This applies while ``endSessionOnLogout`` is ``true``, the default.
+
+
+Signing Out of Yamcs Only
+-------------------------
+
+When several applications sign in through the same OpenID server, one session there usually covers all of them in a browser. Ending it signs the user out of every one, and the server tells each of them through its back-channel logout.
+
+With ``endSessionOnLogout: false``, signing out of Yamcs leaves that session alone. Yamcs ends its own session, revokes its refresh token at the ``revocation_endpoint`` of the OpenID server (RFC 7009, section 2.1, authenticated as the client), and the web interface shows a signed-out page. On Keycloak, revoking a refresh token takes the client out of the session; the session itself ends only if no other client is left in it.
+
+The user is not sent to the login page: while the OpenID server session lasts, that would sign them straight back in. *Sign in again* on the signed-out page does so, usually without asking for a password.
+
+A sign-out at the OpenID server itself, for example from its administration console, still ends the session for every application in it.
 
 
 Back-channel Logout

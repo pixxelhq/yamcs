@@ -38,6 +38,11 @@ superuserRole (string)
 adminUrl (string)
     The admin API of the realm. Default: derived from ``issuer``, ``<base>/realms/<realm>`` becomes ``<base>/admin/realms/<realm>``.
 
+endSessionOnLogout (boolean)
+    As for the `OpenID AuthModule <openid.html>`_, but with a default of ``false``: signing out of Yamcs revokes only Yamcs's own refresh token, and the Keycloak session, which other applications of the realm share, stays (see `Signing Out of Yamcs Only <openid.html#signing-out-of-yamcs-only>`_). Set ``true`` to end the Keycloak session, and every application in it, when a user signs out of Yamcs.
+
+    Default: ``false``
+
 rolesMaxAge (integer)
     How long, in seconds, Yamcs keeps the role attributes it read from Keycloak before reading them again at the next sign-in. Default: ``60``.
 

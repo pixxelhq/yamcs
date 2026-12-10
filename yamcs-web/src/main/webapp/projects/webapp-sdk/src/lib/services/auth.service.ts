@@ -334,9 +334,15 @@ export class AuthService implements OnDestroy {
   /**
    * Explicit sign-out by the user. Ends the server-side session, and,
    * if applicable, the session at the upstream identity provider.
+   *
+   * When the server leaves the identity provider session alone (an OpenID
+   * module with endSessionOnLogout: false), the user is shown the signed-out
+   * page: sending them to sign in would sign them straight back in through
+   * that session.
    */
   async signOut() {
     this.sessionEnded = true;
+    const next = this.router.url;
     let redirectUrl: string | undefined;
     const refreshToken = this.getCookie('refresh_token');
     if (refreshToken) {
@@ -355,6 +361,8 @@ export class AuthService implements OnDestroy {
       window.location.href = redirectUrl;
     } else if (this.logoutRedirectUrl) {
       window.location.href = this.logoutRedirectUrl;
+    } else if (this.authInfo.openid) {
+      this.router.navigate(['/signed-out'], { state: { next, byUser: true } });
     } else {
       this.redirectToLogin('/');
     }

@@ -388,7 +388,9 @@ public class AuthHandler extends BodyHandler {
 
     /**
      * Ends the session associated with the provided refresh token. If the session was established through an OpenID
-     * server that supports RP-Initiated Logout, the response indicates where to redirect the browser to.
+     * server, either the session there is ended too, and the response indicates where to redirect the browser to for
+     * RP-Initiated Logout; or, with {@code endSessionOnLogout: false}, Yamcs only revokes its own refresh token there,
+     * and the OpenID server session, with any other application signed in through it, stays.
      */
     private void handleLogout(HandlerContext ctx) {
         ctx.requirePOST();
@@ -401,9 +403,13 @@ public class AuthHandler extends BodyHandler {
             var authenticationInfo = session.getAuthenticationInfo();
             if (authenticationInfo instanceof OpenIDAuthenticationInfo openidInfo
                     && authenticationInfo.getAuthenticator() instanceof OpenIDAuthModule openidAuthModule) {
-                var redirectUrl = openidAuthModule.buildEndSessionUrl(openidInfo);
-                if (redirectUrl != null) {
-                    responseb.setRedirectUrl(redirectUrl);
+                if (openidAuthModule.isEndSessionOnLogout()) {
+                    var redirectUrl = openidAuthModule.buildEndSessionUrl(openidInfo);
+                    if (redirectUrl != null) {
+                        responseb.setRedirectUrl(redirectUrl);
+                    }
+                } else {
+                    openidAuthModule.revokeRefreshToken(openidInfo);
                 }
             }
 
