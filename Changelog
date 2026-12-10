@@ -1,3 +1,8 @@
+Unreleased (Pixxel)
+- Security: new `org.yamcs.security.KeycloakAuthModule`. Users sign in through Keycloak (OpenID Connect) and get their roles and privileges from it: Yamcs roles are client roles of a shared Keycloak client, their privileges are role attributes with the keys of `roles.yaml`, and object patterns may use the placeholders `{granted}` and `{discipline}`, expanded from the user's mission, node and discipline groups. Only superusers and members of the configured mission, or of one of its nodes, may sign in. Option `rolesClient` may list several clients, for example the shared one and the mission's own; roles of the later ones are named `<client>/<role>`. See the server manual, Security > AuthModules > Keycloak.
+- Security: an AuthModule may declare itself the only source of roles and privileges (`org.yamcs.security.AuthorizationAuthority`; `KeycloakAuthModule` does). While one is configured, Yamcs drops the directory's roles and superuser attribute at each sign-in of its users, refuses role and superuser edits in the HTTP API, the web UI and `yamcsadmin users`, and does not start if `roles.yaml` defines roles. `GET /auth` reports it as `externalAuthorization`. The user pages also list roles granted by an AuthModule that are not in `roles.yaml`.
+- Web UI: the Storage icon in the top bar is shown only to users who may see some bucket: superusers, holders of `ManageAnyBucket`, and users with a `ReadBucket` or `ManageBucket` privilege.
+
 Version 5.14.2-0.6.1.Pixxel released 7-Dec-2026
 Based on Yamcs 5.14.2 (see its entry below). Changes of the fork since 5.14.1-0.6.0.Pixxel:
 * Important changes:

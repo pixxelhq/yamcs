@@ -221,8 +221,9 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
 
                 String username = findAttribute(claims, nameAttributes);
 
-                var authInfo = new OpenIDAuthenticationInfo(
-                        this, redirectUri, idToken, accessToken, refreshToken, username, claims);
+                // PIXXEL: let subclasses read more from the tokens (KeycloakAuthModule)
+                var authInfo = createAuthenticationInfo(
+                        redirectUri, idToken, accessToken, refreshToken, username, claims);
                 authInfo.setEmail(findAttribute(claims, emailAttributes));
                 authInfo.setDisplayName(findAttribute(claims, displayNameAttributes));
                 return authInfo;
@@ -238,6 +239,20 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
                 conn.disconnect();
             }
         }
+    }
+
+    /**
+     * PIXXEL: creates the authentication info of a successful sign-in. Subclasses may verify and read the access
+     * token here, and refuse the sign-in by throwing.
+     *
+     * @param idTokenClaims
+     *            the claims of the verified ID Token
+     */
+    protected OpenIDAuthenticationInfo createAuthenticationInfo(String redirectUri, String idToken,
+            String accessToken, String refreshToken, String username, JsonObject idTokenClaims)
+            throws AuthenticationException {
+        return new OpenIDAuthenticationInfo(
+                this, redirectUri, idToken, accessToken, refreshToken, username, idTokenClaims);
     }
 
     private String findAttribute(JsonObject claims, String[] possibleNames) {
@@ -534,7 +549,8 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
         return null;
     }
 
-    private synchronized JwksVerifier getJwksVerifier() {
+    // PIXXEL: protected, so that subclasses can verify access tokens with the same keys
+    protected synchronized JwksVerifier getJwksVerifier() {
         if (jwksVerifier == null) {
             var uri = getJwksUri();
             if (uri != null) {

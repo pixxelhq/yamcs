@@ -5,6 +5,12 @@ export interface AuthInfo {
   requireAuthentication: boolean;
   spnego: boolean;
   openid?: OpenIDConnectInfo;
+  // PIXXEL: set when roles, privileges and superuser are managed outside Yamcs
+  externalAuthorization?: ExternalAuthorizationInfo;
+}
+
+export interface ExternalAuthorizationInfo {
+  source: string;
 }
 
 export interface OpenIDConnectInfo {
