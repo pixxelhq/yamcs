@@ -19,7 +19,7 @@ import com.google.gson.JsonObject;
 
 public class KeycloakAuthModuleTest {
 
-    private static final String ISSUER = "https://keycloak.example.com/realms/pixxel";
+    private static final String ISSUER = "https://keycloak.example.com/realms/myrealm";
     private static final long NOW = 1_800_000_000L;
 
     private static final Set<ObjectPrivilegeType> OBJECT_TYPES = Set.of(ObjectPrivilegeType.Command,
@@ -121,9 +121,9 @@ public class KeycloakAuthModuleTest {
 
     @Test
     public void theAdminApiIsDerivedFromTheIssuer() throws InitException {
-        assertEquals("https://keycloak.example.com/admin/realms/pixxel", KeycloakAuthModule.adminUrlOf(ISSUER));
-        assertEquals("http://localhost:8080/kc/admin/realms/pixxel",
-                KeycloakAuthModule.adminUrlOf("http://localhost:8080/kc/realms/pixxel/"));
+        assertEquals("https://keycloak.example.com/admin/realms/myrealm", KeycloakAuthModule.adminUrlOf(ISSUER));
+        assertEquals("http://localhost:8080/kc/admin/realms/myrealm",
+                KeycloakAuthModule.adminUrlOf("http://localhost:8080/kc/realms/myrealm/"));
         assertThrows(InitException.class, () -> KeycloakAuthModule.adminUrlOf("https://idp.example.com/oauth2"));
     }
 
