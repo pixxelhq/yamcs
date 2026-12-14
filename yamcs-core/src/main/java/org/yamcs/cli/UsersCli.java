@@ -9,6 +9,7 @@ import org.yamcs.http.api.IamApi;
 import org.yamcs.protobuf.Mdb.SignificanceInfo.SignificanceLevelType;
 import org.yamcs.protobuf.UserInfo;
 import org.yamcs.security.Directory;
+import org.yamcs.security.SecurityStore;
 import org.yamcs.security.User;
 import org.yamcs.security.protobuf.Clearance;
 import org.yamcs.utils.TimeEncoding;
@@ -40,6 +41,18 @@ public class UsersCli extends Command {
         TimeEncoding.setUp();
     }
 
+    /**
+     * PIXXEL: while an authorization authority is configured in security.yaml, roles and the superuser attribute are
+     * managed there, not in Yamcs.
+     */
+    private static void checkRolesEditable() throws YamcsAdminException {
+        var authority = SecurityStore.findConfiguredAuthorizationAuthority();
+        if (authority != null) {
+            throw new YamcsAdminException("Roles and the superuser attribute are managed by " + authority
+                    + " (configured in security.yaml), not in Yamcs");
+        }
+    }
+
     @Parameters(commandDescription = "Add a role to a user")
     private class AddRole extends Command {
 
@@ -55,6 +68,7 @@ public class UsersCli extends Command {
 
         @Override
         void execute() throws Exception {
+            checkRolesEditable(); // PIXXEL
             RocksDB.loadLibrary();
             Directory directory = new Directory();
 
@@ -123,6 +137,7 @@ public class UsersCli extends Command {
 
         @Override
         void execute() throws Exception {
+            checkRolesEditable(); // PIXXEL
             RocksDB.loadLibrary();
             Directory directory = new Directory();
 
@@ -169,6 +184,9 @@ public class UsersCli extends Command {
 
         @Override
         void execute() throws Exception {
+            if (superuser != null) {
+                checkRolesEditable(); // PIXXEL
+            }
             RocksDB.loadLibrary();
             Directory directory = new Directory();
 
@@ -236,6 +254,9 @@ public class UsersCli extends Command {
 
         @Override
         void execute() throws Exception {
+            if (superuser) {
+                checkRolesEditable(); // PIXXEL
+            }
             RocksDB.loadLibrary();
             Directory directory = new Directory();
 

@@ -47,7 +47,14 @@
 
         <ya-field-divider />
 
-        <ya-button (click)="showAddRolesDialog()" icon="add_circle">Add roles</ya-button>
+        @if (externalAuthorization) {
+          <span class="hint">
+            Roles and the superuser attribute are managed in {{ externalAuthorization.source }}.
+            Changes there apply at the user's next sign-in.
+          </span>
+        } @else {
+          <ya-button (click)="showAddRolesDialog()" icon="add_circle">Add roles</ya-button>
+        }
 
         @if (roleItems$ | async; as roleItems) {
           <table yaDataTable style="margin-top: 16px; width: 100%">
@@ -64,7 +71,9 @@
               <tr>
                 <td>{{ item.label }}</td>
                 <td style="text-align: right">
-                  <ya-text-action icon="delete" (click)="deleteItem(item)">DELETE</ya-text-action>
+                  @if (!externalAuthorization) {
+                    <ya-text-action icon="delete" (click)="deleteItem(item)">DELETE</ya-text-action>
+                  }
                 </td>
               </tr>
             }

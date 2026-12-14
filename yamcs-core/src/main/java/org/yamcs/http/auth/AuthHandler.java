@@ -24,6 +24,7 @@ import org.yamcs.http.UnauthorizedException;
 import org.yamcs.http.api.IamApi;
 import org.yamcs.http.auth.TokenStore.RefreshResult;
 import org.yamcs.protobuf.AuthInfo;
+import org.yamcs.protobuf.ExternalAuthorizationInfo;
 import org.yamcs.protobuf.LogoutResponse;
 import org.yamcs.protobuf.OpenIDConnectInfo;
 import org.yamcs.protobuf.TokenResponse;
@@ -248,6 +249,12 @@ public class AuthHandler extends BodyHandler {
                 infob.setOpenid(openidb.build());
             }
         }
+        // PIXXEL: tell clients that roles and privileges cannot be edited in Yamcs
+        var authority = getSecurityStore().getAuthorizationAuthority();
+        if (authority != null) {
+            infob.setExternalAuthorization(ExternalAuthorizationInfo.newBuilder()
+                    .setSource(authority.getAuthorizationSource()));
+        }
         return infob.build();
     }
 
@@ -381,7 +388,9 @@ public class AuthHandler extends BodyHandler {
 
     /**
      * Ends the session associated with the provided refresh token. If the session was established through an OpenID
-     * server that supports RP-Initiated Logout, the response indicates where to redirect the browser to.
+     * server, either the session there is ended too, and the response indicates where to redirect the browser to for
+     * RP-Initiated Logout; or, with {@code endSessionOnLogout: false}, Yamcs only revokes its own refresh token there,
+     * and the OpenID server session, with any other application signed in through it, stays.
      */
     private void handleLogout(HandlerContext ctx) {
         ctx.requirePOST();
@@ -394,9 +403,13 @@ public class AuthHandler extends BodyHandler {
             var authenticationInfo = session.getAuthenticationInfo();
             if (authenticationInfo instanceof OpenIDAuthenticationInfo openidInfo
                     && authenticationInfo.getAuthenticator() instanceof OpenIDAuthModule openidAuthModule) {
-                var redirectUrl = openidAuthModule.buildEndSessionUrl(openidInfo);
-                if (redirectUrl != null) {
-                    responseb.setRedirectUrl(redirectUrl);
+                if (openidAuthModule.isEndSessionOnLogout()) {
+                    var redirectUrl = openidAuthModule.buildEndSessionUrl(openidInfo);
+                    if (redirectUrl != null) {
+                        responseb.setRedirectUrl(redirectUrl);
+                    }
+                } else {
+                    openidAuthModule.revokeRefreshToken(openidInfo);
                 }
             }
 

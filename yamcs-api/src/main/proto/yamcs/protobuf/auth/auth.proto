@@ -19,6 +19,15 @@ message AuthInfo {
   // web applications to generate an OAuth2 code directly against
   // the upstream OpenID Connect server.
   optional OpenIDConnectInfo openid = 3;
+
+  // Set when the roles, privileges and superuser attribute of users come from
+  // an external system, such as Keycloak. Yamcs then refuses to edit them.
+  optional ExternalAuthorizationInfo externalAuthorization = 4;
+}
+
+message ExternalAuthorizationInfo {
+  // Where roles and privileges are managed instead, for display
+  optional string source = 1;
 }
 
 message OpenIDConnectInfo {

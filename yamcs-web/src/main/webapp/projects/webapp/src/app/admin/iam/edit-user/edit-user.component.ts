@@ -9,7 +9,9 @@ import { MatDialog } from '@angular/material/dialog';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
+  ConfigService,
   EditUserRequest,
+  ExternalAuthorizationInfo,
   MessageService,
   UserInfo,
   WebappSdkModule,
@@ -34,6 +36,9 @@ export class EditUserComponent implements OnDestroy {
 
   roleItems$ = new BehaviorSubject<RoleItem[]>([]);
 
+  // PIXXEL: roles and superuser are then read-only here
+  externalAuthorization?: ExternalAuthorizationInfo;
+
   dirty$ = new BehaviorSubject<boolean>(false);
   private formSubscription: Subscription;
 
@@ -46,8 +51,11 @@ export class EditUserComponent implements OnDestroy {
     private messageService: MessageService,
     private dialog: MatDialog,
     readonly location: Location,
+    configService: ConfigService,
   ) {
     title.setTitle('Edit user');
+    this.externalAuthorization =
+      configService.getAuthInfo().externalAuthorization;
     const username = route.snapshot.paramMap.get('username')!;
     this.user$ = yamcs.yamcsClient.getUser(username);
     this.user$.then((user) => {
@@ -56,7 +64,10 @@ export class EditUserComponent implements OnDestroy {
         displayName: new UntypedFormControl(user.displayName),
         email: new UntypedFormControl(user.email),
         active: new UntypedFormControl(user.active),
-        superuser: new UntypedFormControl(user.superuser),
+        superuser: new UntypedFormControl({
+          value: user.superuser,
+          disabled: !!this.externalAuthorization,
+        }),
       });
       this.formSubscription = this.form.valueChanges.subscribe(() => {
         this.dirty$.next(true);
@@ -103,13 +114,15 @@ export class EditUserComponent implements OnDestroy {
   onConfirm() {
     const formValue = this.form.value;
 
-    const options: EditUserRequest = {
-      roleAssignment: {
+    const options: EditUserRequest = {};
+    // PIXXEL: Yamcs refuses role and superuser edits when they are managed elsewhere
+    if (!this.externalAuthorization) {
+      options.roleAssignment = {
         roles: this.roleItems$.value
           .filter((item) => item.role)
           .map((item) => item.role!.name),
-      },
-    };
+      };
+    }
     if (formValue.displayName !== this.user.displayName) {
       options.displayName = formValue.displayName;
     }
@@ -119,7 +132,10 @@ export class EditUserComponent implements OnDestroy {
     if (formValue.active !== this.user.active) {
       options.active = formValue.active;
     }
-    if (formValue.superuser !== this.user.superuser) {
+    if (
+      !this.externalAuthorization &&
+      formValue.superuser !== this.user.superuser
+    ) {
       options.superuser = formValue.superuser;
     }
 

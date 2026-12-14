@@ -22,6 +22,12 @@ export interface Claims {
   exp: number;
 }
 
+// Set in this browser when the user signs out, or the server ends the
+// session, and cleared when a sign-in completes. While set, signing in
+// through an OpenID server asks for credentials again (prompt=login), even
+// if the session there lasts on for other applications.
+const REAUTHENTICATE_KEY = 'yamcs.reauthenticate';
+
 @Service()
 export class AuthService implements OnDestroy {
   private yamcsService = inject(YamcsService);
@@ -232,6 +238,7 @@ export class AuthService implements OnDestroy {
     return this.yamcsService.yamcsClient
       .fetchAccessTokenWithPassword(username, password)
       .then((loginInfo) => {
+        localStorage.removeItem(REAUTHENTICATE_KEY);
         this.updateLoginState(loginInfo);
         this.user$.next(new User(loginInfo.user));
         return this.extractClaims(loginInfo.access_token);
@@ -242,6 +249,7 @@ export class AuthService implements OnDestroy {
     return this.yamcsService.yamcsClient
       .fetchAccessTokenWithAuthorizationCode(authorizationCode)
       .then((loginInfo) => {
+        localStorage.removeItem(REAUTHENTICATE_KEY);
         this.updateLoginState(loginInfo);
 
         this.user$.next(new User(loginInfo.user));
@@ -334,9 +342,15 @@ export class AuthService implements OnDestroy {
   /**
    * Explicit sign-out by the user. Ends the server-side session, and,
    * if applicable, the session at the upstream identity provider.
+   *
+   * The next sign-in asks for credentials again, also when the server leaves
+   * the identity provider session alone (an OpenID module with
+   * endSessionOnLogout: false): that session would otherwise sign the user
+   * straight back in.
    */
   async signOut() {
     this.sessionEnded = true;
+    localStorage.setItem(REAUTHENTICATE_KEY, 'true');
     let redirectUrl: string | undefined;
     const refreshToken = this.getCookie('refresh_token');
     if (refreshToken) {
@@ -371,6 +385,7 @@ export class AuthService implements OnDestroy {
   private onSessionEnded() {
     const next = this.router.url;
     this.sessionEnded = true;
+    localStorage.setItem(REAUTHENTICATE_KEY, 'true');
     this.logout(false);
     this.router.navigate(['/signed-out'], { state: { next } });
   }
@@ -379,6 +394,9 @@ export class AuthService implements OnDestroy {
    * Navigates the browser to where the user can log in.
    *
    * When an OpenID server is configured, this is always the OpenID server.
+   * After a sign-out, or an ended session, it is asked to authenticate the
+   * user again (prompt=login, OpenID Connect Core 1.0, section 3.1.2.1),
+   * rather than sign them in through a session it still holds.
    * Else this is the login form, or the logoutRedirectUrl if the login form
    * is disabled.
    *
@@ -397,6 +415,7 @@ export class AuthService implements OnDestroy {
         },
         this.buildServerSideOpenIDRedirectURI(),
         next,
+        localStorage.getItem(REAUTHENTICATE_KEY) ? 'login' : undefined,
       );
     } else if (!this.configService.getConfig().disableLoginForm) {
       window.location.href = this.buildRedirector(
@@ -425,6 +444,7 @@ export class AuthService implements OnDestroy {
     openid: Required<OpenIDConnectInfo>,
     redirectURI: string,
     next: string,
+    prompt?: string,
   ) {
     // The client-side URL gets passed as state. When the login completes,
     // we get it back on the callback route, together with a code that we
@@ -438,6 +458,9 @@ export class AuthService implements OnDestroy {
     url += '&response_type=code';
     url += `&scope=${encodeURIComponent(openid.scope)}`;
     url += `&redirect_uri=${encodeURIComponent(redirectURI)}`;
+    if (prompt) {
+      url += `&prompt=${encodeURIComponent(prompt)}`;
+    }
 
     return url;
   }

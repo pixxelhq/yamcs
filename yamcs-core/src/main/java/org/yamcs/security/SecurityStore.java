@@ -123,6 +123,53 @@ public class SecurityStore {
         // Add last, so external modules have a chance to redefine the user named 'admin'.
         authModules.add(new DirectoryAuthModule());
         authModules.add(new ApiKeyAuthModule());
+
+        // PIXXEL: with an authorization authority, roles.yaml must not be a second source of roles
+        var authority = getAuthorizationAuthority();
+        if (authority != null && !directory.getRoles().isEmpty()) {
+            throw new InitException("roles.yaml defines roles, but roles and privileges come from "
+                    + authority.getAuthorizationSource() + ". Remove the roles from roles.yaml.");
+        }
+    }
+
+    /**
+     * PIXXEL: the configured AuthModule that is the only source of roles and privileges, or null if there is none.
+     */
+    public AuthorizationAuthority getAuthorizationAuthority() {
+        for (var authModule : authModules) {
+            if (authModule instanceof AuthorizationAuthority authority) {
+                return authority;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * PIXXEL: the class name of the {@link AuthorizationAuthority} configured in {@code security.yaml}, or null if
+     * there is none. For tools that do not start the security store, such as {@code yamcsadmin}. A class that cannot
+     * be loaded counts as an authority, so that local edits are refused rather than silently allowed.
+     */
+    public static String findConfiguredAuthorizationAuthority() {
+        if (!YConfiguration.isDefined("security")) {
+            return null;
+        }
+        var config = YConfiguration.getConfiguration("security");
+        if (!config.containsKey("authModules")) {
+            return null;
+        }
+        for (var moduleConfig : config.getConfigList("authModules")) {
+            var className = moduleConfig.getString("class");
+            try {
+                var moduleClass = Class.forName(className, false, SecurityStore.class.getClassLoader());
+                if (AuthorizationAuthority.class.isAssignableFrom(moduleClass)) {
+                    return className;
+                }
+            } catch (ClassNotFoundException | LinkageError e) {
+                log.warn("Cannot load AuthModule {}; treating it as the source of roles and privileges", className);
+                return className;
+            }
+        }
+        return null;
     }
 
     /**
@@ -417,8 +464,17 @@ public class SecurityStore {
                 return;
             }
 
+            // PIXXEL: an authorization authority is the only source of the roles, privileges and superuser
+            // attribute of the users it authenticates. Drop what the directory holds, and ask no other module.
+            List<AuthModule> authorizers = authModules;
+            if (authenticationInfo.getAuthenticator() instanceof AuthorizationAuthority authority) {
+                user.setSuperuser(false);
+                user.setRoles(List.of());
+                authorizers = List.of(authority);
+            }
+
             // 2. Authorize. All modules get the opportunity.
-            for (AuthModule authModule : authModules) {
+            for (AuthModule authModule : authorizers) {
                 try {
                     AuthorizationInfo authzInfo = authModule.getAuthorizationInfo(authenticationInfo);
                     if (authzInfo != null) {

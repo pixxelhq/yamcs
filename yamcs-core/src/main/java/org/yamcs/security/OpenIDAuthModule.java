@@ -69,7 +69,9 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
     private String authorizationEndpoint;
     private String tokenEndpoint;
     private String endSessionEndpoint;
+    private String revocationEndpoint;
     private String jwksUri;
+    private boolean endSessionOnLogout;
     private String scope;
 
     private String[] nameAttributes;
@@ -109,7 +111,11 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
         spec.addOption("authorizationEndpoint", OptionType.STRING);
         spec.addOption("tokenEndpoint", OptionType.STRING);
         spec.addOption("endSessionEndpoint", OptionType.STRING);
+        spec.addOption("revocationEndpoint", OptionType.STRING);
         spec.addOption("jwksUri", OptionType.STRING);
+        // True: signing out of Yamcs ends the session at the OpenID server too (RP-Initiated Logout), and with it every
+        // other application in that session. False: Yamcs only revokes its own refresh token (RFC 7009).
+        spec.addOption("endSessionOnLogout", OptionType.BOOLEAN).withDefault(true);
         spec.addOption("clientId", OptionType.STRING).withRequired(true);
         spec.addOption("clientSecret", OptionType.STRING).withRequired(true).withSecret(true);
         spec.addOption("scope", OptionType.STRING).withDefault("openid profile email");
@@ -130,7 +136,9 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
         authorizationEndpoint = args.getString("authorizationEndpoint", null);
         tokenEndpoint = args.getString("tokenEndpoint", null);
         endSessionEndpoint = args.getString("endSessionEndpoint", null);
+        revocationEndpoint = args.getString("revocationEndpoint", null);
         jwksUri = args.getString("jwksUri", null);
+        endSessionOnLogout = args.getBoolean("endSessionOnLogout");
         scope = args.getString("scope");
         clientId = args.getString("clientId");
         clientSecret = args.getString("clientSecret");
@@ -221,8 +229,9 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
 
                 String username = findAttribute(claims, nameAttributes);
 
-                var authInfo = new OpenIDAuthenticationInfo(
-                        this, redirectUri, idToken, accessToken, refreshToken, username, claims);
+                // PIXXEL: let subclasses read more from the tokens (KeycloakAuthModule)
+                var authInfo = createAuthenticationInfo(
+                        redirectUri, idToken, accessToken, refreshToken, username, claims);
                 authInfo.setEmail(findAttribute(claims, emailAttributes));
                 authInfo.setDisplayName(findAttribute(claims, displayNameAttributes));
                 return authInfo;
@@ -238,6 +247,20 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
                 conn.disconnect();
             }
         }
+    }
+
+    /**
+     * PIXXEL: creates the authentication info of a successful sign-in. Subclasses may verify and read the access
+     * token here, and refuse the sign-in by throwing.
+     *
+     * @param idTokenClaims
+     *            the claims of the verified ID Token
+     */
+    protected OpenIDAuthenticationInfo createAuthenticationInfo(String redirectUri, String idToken,
+            String accessToken, String refreshToken, String username, JsonObject idTokenClaims)
+            throws AuthenticationException {
+        return new OpenIDAuthenticationInfo(
+                this, redirectUri, idToken, accessToken, refreshToken, username, idTokenClaims);
     }
 
     private String findAttribute(JsonObject claims, String[] possibleNames) {
@@ -534,7 +557,8 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
         return null;
     }
 
-    private synchronized JwksVerifier getJwksVerifier() {
+    // PIXXEL: protected, so that subclasses can verify access tokens with the same keys
+    protected synchronized JwksVerifier getJwksVerifier() {
         if (jwksVerifier == null) {
             var uri = getJwksUri();
             if (uri != null) {
@@ -619,6 +643,27 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
     }
 
     /**
+     * Returns the token revocation endpoint (RFC 7009), either configured or discovered. Returns null if the OpenID
+     * server does not publish one, or if discovery has not yet succeeded.
+     */
+    public String getRevocationEndpoint() {
+        if (revocationEndpoint != null) {
+            return revocationEndpoint;
+        }
+        var metadata = resolveMetadata();
+        return metadata != null ? metadata.revocationEndpoint() : null;
+    }
+
+    /**
+     * Whether signing out of Yamcs also ends the session at the OpenID server (RP-Initiated Logout). When false, Yamcs
+     * revokes only its own refresh token, and the OpenID server session, with any other application signed in through
+     * it, stays.
+     */
+    public boolean isEndSessionOnLogout() {
+        return endSessionOnLogout;
+    }
+
+    /**
      * Returns the URL of the JSON Web Key Set of the OpenID server, either configured or discovered. Returns null if
      * not configured, or if discovery has not yet succeeded.
      */
@@ -653,6 +698,58 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
 
         var separator = endSessionEndpoint.contains("?") ? "&" : "?";
         return endSessionEndpoint + separator + new String(encodeRequestBody(params), UTF_8);
+    }
+
+    /**
+     * Revokes the refresh token of a session at the OpenID server (RFC 7009), so that Yamcs leaves the OpenID server
+     * session without ending it. Other applications signed in through that session stay signed in. Failures are
+     * logged: the Yamcs session is ended regardless, and nobody holds the refresh token any more.
+     */
+    public void revokeRefreshToken(OpenIDAuthenticationInfo info) {
+        if (info.refreshToken == null) {
+            return;
+        }
+        var endpoint = getRevocationEndpoint();
+        if (endpoint == null) {
+            log.warn("Cannot revoke the refresh token: the OpenID server publishes no revocation endpoint");
+            return;
+        }
+        HttpURLConnection conn = null;
+        try {
+            conn = openConnection(endpoint);
+            conn.setConnectTimeout(HTTP_TIMEOUT);
+            conn.setReadTimeout(HTTP_TIMEOUT);
+            var authorizationHeader = generateAuthorizationHeader(clientId, clientSecret);
+            if (!postRevocation(conn, authorizationHeader, info.refreshToken, "refresh_token")) {
+                log.warn("OpenID server refused to revoke the refresh token: {}", readErrorBody(conn));
+            }
+        } catch (IOException | NoSuchAlgorithmException | KeyManagementException e) {
+            log.warn("Failed to revoke the refresh token at the OpenID server", e);
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /**
+     * Sends a token revocation request (RFC 7009, section 2.1): a form-encoded POST with the token and a hint of its
+     * type, authenticated as the client. The server answers 200 whether or not the token was still valid (section
+     * 2.2). Returns true when it did.
+     */
+    static boolean postRevocation(HttpURLConnection conn, String authorizationHeader, String token,
+            String tokenTypeHint) throws IOException {
+        conn.setRequestMethod("POST");
+        conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        conn.setRequestProperty("Authorization", authorizationHeader);
+
+        var formData = new LinkedHashMap<String, String>();
+        formData.put("token", token);
+        formData.put("token_type_hint", tokenTypeHint);
+
+        conn.setDoOutput(true);
+        conn.getOutputStream().write(encodeRequestBody(formData));
+        return conn.getResponseCode() == 200;
     }
 
     /**
@@ -701,6 +798,7 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
                     getStringOrNull(response, "authorization_endpoint"),
                     getStringOrNull(response, "token_endpoint"),
                     getStringOrNull(response, "end_session_endpoint"),
+                    getStringOrNull(response, "revocation_endpoint"),
                     getStringOrNull(response, "jwks_uri"));
             log.debug("Discovered OpenID provider metadata: {}", result);
             return result;
@@ -817,6 +915,6 @@ public class OpenIDAuthModule implements AuthModule, SessionListener {
     }
 
     private record ProviderMetadata(String authorizationEndpoint, String tokenEndpoint,
-            String endSessionEndpoint, String jwksUri) {
+            String endSessionEndpoint, String revocationEndpoint, String jwksUri) {
     }
 }

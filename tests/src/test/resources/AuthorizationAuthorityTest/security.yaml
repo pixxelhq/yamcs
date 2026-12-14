@@ -1,0 +1,3 @@
+enabled: true
+authModules:
+  - class: org.yamcs.tests.FakeAuthorizationAuthority

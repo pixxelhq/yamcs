@@ -4,7 +4,13 @@ import { MatSort } from '@angular/material/sort';
 import { MatTableDataSource } from '@angular/material/table';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router } from '@angular/router';
-import { RoleInfo, WebappSdkModule, YamcsService } from '@yamcs/webapp-sdk';
+import {
+  ConfigService,
+  ExternalAuthorizationInfo,
+  RoleInfo,
+  WebappSdkModule,
+  YamcsService,
+} from '@yamcs/webapp-sdk';
 import { AdminPageComponent } from '../../shared/admin-page/admin-page.component';
 import { AppAdminToolbar } from '../../shared/admin-toolbar/admin-toolbar.component';
 
@@ -21,13 +27,19 @@ export class RoleListComponent implements AfterViewInit {
   displayedColumns = ['name', 'default', 'actions'];
   dataSource = new MatTableDataSource<RoleInfo>();
 
+  // PIXXEL: roles are then managed outside Yamcs
+  externalAuthorization?: ExternalAuthorizationInfo;
+
   constructor(
     private yamcs: YamcsService,
     title: Title,
     private route: ActivatedRoute,
     private router: Router,
+    configService: ConfigService,
   ) {
     title.setTitle('Roles');
+    this.externalAuthorization =
+      configService.getAuthInfo().externalAuthorization;
     this.dataSource.filterPredicate = (role, filter) => {
       return role.name.toLowerCase().indexOf(filter) >= 0;
     };

@@ -12,6 +12,7 @@ AuthModules
     ip-address
     spnego
     openid
+    keycloak
 
 
 The security subsystem is modular by design and allows combining different AuthModules together. This allows for scenarios where for example you want to authenticate via LDAP, but determine privileges via YAML files.
@@ -34,6 +35,8 @@ The default set of AuthModules include:
     Supports authenticating against a Kerberos server using Single Sign On from a web context.
 :doc:`openid`
     Supports authenticating against an OpenID Connect server.
+:doc:`keycloak`
+    Authenticates against Keycloak, and takes roles and privileges from Keycloak too. Yamcs then refuses local edits of roles and privileges.
 
 AuthModules have an order. When a login attempt is made, AuthModules are iterated a first time in this order. Each AuthModule is asked if it can authenticate with the provided credentials. The first matching AuthModule contributes the user principal. A second iteration is done to then contribute privileges to the identified user. During both iterations, AuthModules reserve the right to halt the global login process for any reason.
 

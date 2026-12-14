@@ -97,6 +97,7 @@ public class IamApi extends AbstractIamApi<Context> {
         if (user == null) {
             throw new NotFoundException();
         }
+        checkRolesEditable(securityStore); // PIXXEL
         user.deleteRole(request.getRole());
         directory.updateUserProperties(user);
         observer.complete(Empty.getDefaultInstance());
@@ -208,6 +209,11 @@ public class IamApi extends AbstractIamApi<Context> {
             if (request.hasSuperuser()) {
                 throw new BadRequestException("You cannot change your own superuser attribute");
             }
+        }
+
+        // PIXXEL: refuse before changing anything
+        if (request.hasSuperuser() || request.hasRoleAssignment()) {
+            checkRolesEditable(securityStore);
         }
 
         if (request.hasDisplayName()) {
@@ -388,6 +394,18 @@ public class IamApi extends AbstractIamApi<Context> {
         observer.complete(toGroupInfo(group, true, directory));
     }
 
+    /**
+     * PIXXEL: while an authorization authority is configured, roles and the superuser attribute are edited there, not
+     * in Yamcs.
+     */
+    private static void checkRolesEditable(SecurityStore securityStore) {
+        var authority = securityStore.getAuthorizationAuthority();
+        if (authority != null) {
+            throw new BadRequestException("Roles and the superuser attribute are managed in "
+                    + authority.getAuthorizationSource() + ", not in Yamcs");
+        }
+    }
+
     public static UserInfo toUserInfo(User user, boolean details, Directory directory) {
         UserInfo.Builder userb;
         userb = UserInfo.newBuilder();
@@ -457,6 +475,9 @@ public class IamApi extends AbstractIamApi<Context> {
                         roleb.setDescription(role.getDescription());
                     }
                     userb.addRoles(roleb);
+                } else if (user.isExternalRole(roleName)) {
+                    // PIXXEL: also list roles granted by an AuthModule that are not in roles.yaml
+                    userb.addRoles(RoleInfo.newBuilder().setName(roleName));
                 }
             }
 
