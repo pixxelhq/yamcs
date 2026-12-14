@@ -11,11 +11,7 @@ import { OopsComponent } from '../oops/oops.component';
 export class SignedOutComponent {
   private authService = inject(AuthService);
 
-  // byUser: the user signed out of Yamcs, and the session at the identity
-  // provider was left alone. Else the session was ended by the server.
-  private state = (history.state ?? {}) as { next?: string; byUser?: boolean };
-
-  readonly byUser = this.state.byUser === true;
+  private state = (history.state ?? {}) as { next?: string };
 
   signIn() {
     this.authService.redirectToLogin(this.state.next || '/');

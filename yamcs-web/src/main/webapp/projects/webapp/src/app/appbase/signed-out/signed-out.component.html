@@ -4,12 +4,7 @@
     <tr>
       <td style="vertical-align: top">
         <h2>Signed out</h2>
-        @if (byUser) {
-          <p>You signed out of Yamcs.</p>
-          <p>Other applications you signed in to with the same account stay signed in.</p>
-        } @else {
-          <p>Your session has ended.</p>
-        }
+        <p>Your session has ended.</p>
         <p>&nbsp;</p>
         <p>
           <ya-button appearance="primary" (click)="signIn()">SIGN IN AGAIN</ya-button>

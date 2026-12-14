@@ -137,11 +137,19 @@ Signing Out of Yamcs Only
 
 When several applications sign in through the same OpenID server, one session there usually covers all of them in a browser. Ending it signs the user out of every one, and the server tells each of them through its back-channel logout.
 
-With ``endSessionOnLogout: false``, signing out of Yamcs leaves that session alone. Yamcs ends its own session, revokes its refresh token at the ``revocation_endpoint`` of the OpenID server (RFC 7009, section 2.1, authenticated as the client), and the web interface shows a signed-out page. On Keycloak, revoking a refresh token takes the client out of the session; the session itself ends only if no other client is left in it.
-
-The user is not sent to the login page: while the OpenID server session lasts, that would sign them straight back in. *Sign in again* on the signed-out page does so, usually without asking for a password.
+With ``endSessionOnLogout: false``, signing out of Yamcs leaves that session alone. Yamcs ends its own session and revokes its refresh token at the ``revocation_endpoint`` of the OpenID server (RFC 7009, section 2.1, authenticated as the client). On Keycloak, revoking a refresh token takes the client out of the session; the session itself ends only if no other client is left in it.
 
 A sign-out at the OpenID server itself, for example from its administration console, still ends the session for every application in it.
+
+
+Signing In Again
+----------------
+
+After a user signs out of Yamcs, or Yamcs ends their session because the OpenID server ended it, the web interface sends the next sign-in with ``prompt=login`` (OpenID Connect Core 1.0, section 3.1.2.1). The OpenID server then asks for credentials again, even while its session lasts for other applications, instead of signing the user straight back in. The browser remembers this until a sign-in completes, so it holds in a new tab too.
+
+An OpenID server may pass ``prompt=login`` on to an identity provider it brokers. Keycloak passes it to Google, which does not support it: choosing Google on the Keycloak sign-in page signs the user in through their Google session, if they have one, without asking for a Google password.
+
+While the session lasts for other applications, Keycloak re-authenticates it as the same user only. Signing in as another user fails, with a message that the session belongs to a different user, until the user signs out of the other applications too.
 
 
 Back-channel Logout
