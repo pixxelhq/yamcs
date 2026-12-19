@@ -13,6 +13,7 @@ import java.util.Set;
 import org.yamcs.ConfigurationException;
 import org.yamcs.ProcessorConfig;
 import org.yamcs.YConfiguration;
+import org.yamcs.logging.Log;
 import org.yamcs.mdb.ContainerProcessingResult;
 import org.yamcs.mdb.Mdb;
 import org.yamcs.mdb.ProcessorData;
@@ -46,16 +47,27 @@ final class ReportDecoder {
     private static final int PUS_SUBTYPE_OFFSET = 8;
     private static final int PUS_TC_SOURCE_ID_OFFSET = 9;
 
+    // Row fields an MDB may leave out. They are checked only when present. ECSS-E-ST-70-41C §6.11: a TM[11,10] or
+    // TM[11,13] row has the sub-schedule ID only when the on-board scheduler supports sub-schedules (§6.11.5), and
+    // the group ID only when it supports scheduling groups (§6.11.6).
+    private static final List<String> OPTIONAL_FIELDS = List.of("subschedule_id", "group_id",
+            "time_range_retrieval_status", "virtual_channel");
+
+    // Every report below is optional. A mission implements only the capabilities it needs: the ST[11] and
+    // ST[15] reports are capabilities of their services (ECSS-E-ST-70-41C §6.11, §6.15), TM[11,19] exists
+    // only with sub-schedules (§6.11.5) and TM[11,27] only with scheduling groups (§6.11.6), and ST[130] is a
+    // mission service. An MDB without a report's container still starts the service, unless reportProfiles or
+    // correlation has an entry for that report.
     private static final List<Definition> DEFINITIONS = List.of(
             new Definition(11, 10, "Schedule detail", "time_based_schedule_detail_report",
                     "scheduled_activity_details", RowShape.ARRAY,
-                    "subschedule_id group_id release_time tc_packet.packet_version tc_packet.packet_type "
+                    "release_time tc_packet.packet_version tc_packet.packet_type "
                             + "tc_packet.secondary_header_flag tc_packet.apid tc_packet.sequence_flags "
                             + "tc_packet.sequence_count tc_packet.packet_length tc_packet.packet_data",
                     9, 11, 16),
             new Definition(11, 13, "Schedule summary", "time_based_schedule_summary_report",
                     "scheduled_activity_summaries", RowShape.ARRAY,
-                    "subschedule_id group_id release_time request_id.source_id request_id.apid request_id.sequence_count",
+                    "release_time request_id.source_id request_id.apid request_id.sequence_count",
                     12, 14, 17),
             new Definition(11, 19, "Sub-schedule status", "time_based_subschedule_status_report",
                     "subschedule_statuses", RowShape.ARRAY, "subschedule_id status", 18),
@@ -110,12 +122,14 @@ final class ReportDecoder {
     private final List<String> spaceSystems;
     private final SequenceContainer root;
     private final XtceTmExtractor extractor;
+    private final Log log;
 
     ReportDecoder(String instance, Mdb mdb, SequenceContainer root, YConfiguration args) {
         this.root = root == null ? mdb.getRootSequenceContainer() : root;
         if (this.root == null) {
             throw new ConfigurationException("Satellite reports require a root telemetry container");
         }
+        log = new Log(ReportDecoder.class, instance);
         var config = new ProcessorConfig();
         config.setSubscribePacketNameContainers(false);
         extractor = new XtceTmExtractor(mdb, new ProcessorData(instance, "SatelliteReports", mdb, config));
@@ -127,25 +141,53 @@ final class ReportDecoder {
         var correlations = args.getConfigOrEmpty("correlation");
         var types = new LinkedHashSet<String>();
         for (String spaceSystem : spaceSystems) {
+            if (!"/".equals(spaceSystem) && mdb.getSpaceSystem(spaceSystem) == null) {
+                throw new ConfigurationException(
+                        "spaceSystems names " + spaceSystem + ", which is not a space system of the MDB");
+            }
             String defaultPrefix = prefixOf(spaceSystem);
+            int bound = 0;
             for (Definition definition : DEFINITIONS) {
                 String type = definition.type();
                 types.add(type);
-                Binding binding = bind(mdb, definition, defaultPrefix, several, overrides.getConfigOrEmpty(type),
+                // Any configuration for a report type asks for that report.
+                boolean configured = overrides.containsKey(type) || correlations.containsKey(type);
+                Binding binding = bind(mdb, definition, defaultPrefix, several, configured,
+                        overrides.getConfigOrEmpty(type),
                         correlations.containsKey(type) ? correlations.getConfig(type) : null);
+                if (binding == null) {
+                    log.info("No TM[{},{}] container {}{} in the MDB; {} reports are not collected for {}",
+                            definition.service(), definition.subtype(), defaultPrefix, definition.containerName(),
+                            definition.title(), spaceSystem);
+                    continue;
+                }
+                bound++;
+                if (!binding.paged()) {
+                    log.info("TM[{},{}] {} has no page number and total page count; each packet is a whole report",
+                            definition.service(), definition.subtype(), binding.profile().containerName());
+                }
                 bindings.computeIfAbsent(type, key -> new ArrayList<>()).add(binding);
                 for (int subtype : definition.requestSubtypes()) {
                     byRequest.computeIfAbsent(messageType(definition.service(), subtype), key -> new ArrayList<>())
                             .add(binding.profile());
                 }
                 extractor.startProviding(binding.container());
-                extractor.startProviding(binding.pageNumber());
-                extractor.startProviding(binding.totalPages());
+                if (binding.paged()) {
+                    extractor.startProviding(binding.pageNumber());
+                    extractor.startProviding(binding.totalPages());
+                }
                 extractor.startProviding(binding.payload());
                 if (binding.echo() != null) {
                     extractor.startProviding(binding.echo());
                 }
             }
+            if (bound == 0) {
+                log.warn("No satellite report container in {}; no reports are collected for it", spaceSystem);
+            }
+        }
+        if (bindings.isEmpty()) {
+            throw new ConfigurationException("Satellite reports found no report container in " + spaceSystems
+                    + "; set spaceSystems to the space systems that hold the reports");
         }
         validateKeys(overrides, types);
         validateKeys(correlations, types);
@@ -205,18 +247,23 @@ final class ReportDecoder {
         return found == null ? null : found.get(0);
     }
 
-    /** The report a request asks for, in the space system the request command belongs to. */
+    /**
+     * The report a request asks for, in the space system the request command belongs to, or null when that space
+     * system lacks the report. A command outside every configured space system, or without a name, gets the report
+     * only when a single space system has it.
+     */
     ReportProfile expectedFor(int service, int subtype, String commandName) {
         List<ReportProfile> found = byRequest.get(messageType(service, subtype));
         if (found == null) {
             return null;
         }
-        if (found.size() == 1) {
-            return found.get(0);
-        }
         String owner = spaceSystemOf(commandName);
+        if (owner == null) {
+            return found.size() == 1 ? found.get(0) : null;
+        }
+        // A report of another space system must not answer this request.
         for (ReportProfile profile : found) {
-            if (owner != null && owner.equals(spaceSystemOf(profile.containerName()))) {
+            if (owner.equals(spaceSystemOf(profile.containerName()))) {
                 return profile;
             }
         }
@@ -268,10 +315,17 @@ final class ReportDecoder {
         if (binding == null) {
             return null;
         }
-        var page = packetValue(result, binding.pageNumber(), binding.container());
-        var total = packetValue(result, binding.totalPages(), binding.container());
-        int pageNumber = page == null ? 0 : (int) page.getRawValue().toLong();
-        int totalPages = total == null ? 0 : (int) total.getRawValue().toLong();
+        // A report without page fields is sent in one packet, so each packet is page 1 of 1.
+        int pageNumber = 1;
+        int totalPages = 1;
+        boolean missingPagination = false;
+        if (binding.paged()) {
+            var page = packetValue(result, binding.pageNumber(), binding.container());
+            var total = packetValue(result, binding.totalPages(), binding.container());
+            pageNumber = page == null ? 0 : (int) page.getRawValue().toLong();
+            totalPages = total == null ? 0 : (int) total.getRawValue().toLong();
+            missingPagination = page == null || total == null;
+        }
         var echoValue = packetValue(result, binding.echo(), binding.container());
         String echo = echoValue == null || echoValue.getEngValue() == null
                 ? null
@@ -281,7 +335,7 @@ final class ReportDecoder {
         String issue = null;
         if (CcsdsPacket.getCcsdsPacketLength(bytes) + 7 != bytes.length) {
             issue = "Packet length differs from CCSDS header";
-        } else if (page == null || total == null) {
+        } else if (missingPagination) {
             issue = "Missing pagination fields in " + binding.profile().containerName();
         } else if (pageNumber < 1 || pageNumber > totalPages || totalPages > 0xffff) {
             issue = "Invalid page number " + pageNumber + " of " + totalPages;
@@ -322,26 +376,56 @@ final class ReportDecoder {
         return Double.isFinite(value) ? "decimal:" + Double.toHexString(value == 0 ? 0 : value) : null;
     }
 
+    /**
+     * The report's binding, or null when the MDB has no container of the report's default name and the
+     * configuration has no {@code reportProfiles} or {@code correlation} entry for the report type.
+     *
+     * @param configured
+     *            whether {@code reportProfiles} or {@code correlation} has an entry for the report type. Such an
+     *            entry asks for the report, so a missing container then fails start-up.
+     */
     private static Binding bind(Mdb mdb, Definition definition, String defaultPrefix, boolean several,
-            YConfiguration overrides, YConfiguration correlation) {
+            boolean configured, YConfiguration overrides, YConfiguration correlation) {
         validateKeys(overrides, Set.of("container", "pageNumberParameter", "totalPagesParameter", "payloadParameter"));
         String containerName = qualify(defaultPrefix, overrides.getString("container", definition.containerName()),
                 several);
         SequenceContainer container = mdb.getSequenceContainer(containerName);
+        if (container == null && !configured) {
+            return null;
+        }
         if (container == null || !containerName.equals(container.getQualifiedName())) {
             throw new ConfigurationException("Satellite report " + definition.type() + " has no MDB container "
                     + containerName);
         }
 
+        // The page number and total page count sit in the TM packet's spare field, which the mission defines
+        // (ECSS-E-ST-70-41C §7.4.3.1). A report whose container chain has neither field is unpaged. Half a pair,
+        // or a configured name that is missing, is an error.
         String pagination = "spare_s" + definition.service();
-        Parameter page = resolve(mdb, container, qualify(defaultPrefix,
-                overrides.getString("pageNumberParameter", pagination + "_page_number"), several));
-        Parameter total = resolve(mdb, container, qualify(defaultPrefix,
-                overrides.getString("totalPagesParameter", pagination + "_total_pages"), several));
-        requireUnsignedEncoding(container, page.getQualifiedName(), page.getParameterType(), 16);
-        requireUnsignedEncoding(container, total.getQualifiedName(), total.getParameterType(), 16);
-        if (page == total) {
-            throw invalidField(container, page.getQualifiedName(), "page number and total page count must be distinct");
+        String pageName = qualify(defaultPrefix,
+                overrides.getString("pageNumberParameter", pagination + "_page_number"), several);
+        String totalName = qualify(defaultPrefix,
+                overrides.getString("totalPagesParameter", pagination + "_total_pages"), several);
+        boolean pageNamed = overrides.containsKey("pageNumberParameter");
+        boolean totalNamed = overrides.containsKey("totalPagesParameter");
+        boolean pagePresent = isPresent(mdb, container, pageName);
+        boolean totalPresent = isPresent(mdb, container, totalName);
+        Parameter page = null;
+        Parameter total = null;
+        if (!pageNamed && !totalNamed && pagePresent != totalPresent) {
+            throw invalidField(container, pagePresent ? totalName : pageName, "the report has "
+                    + (pagePresent ? pageName : totalName)
+                    + "; the page number and total page count must both be present or both be absent");
+        }
+        if (pageNamed || totalNamed || pagePresent) {
+            page = resolve(mdb, container, pageName);
+            total = resolve(mdb, container, totalName);
+            requireUnsignedEncoding(container, page.getQualifiedName(), page.getParameterType(), 16);
+            requireUnsignedEncoding(container, total.getQualifiedName(), total.getParameterType(), 16);
+            if (page == total) {
+                throw invalidField(container, page.getQualifiedName(),
+                        "page number and total page count must be distinct");
+            }
         }
 
         Parameter payload = resolve(mdb, container, qualify(defaultPrefix,
@@ -366,7 +450,7 @@ final class ReportDecoder {
         for (String path : definition.requiredFields().split(" ")) {
             validateFieldType(container, rowPath, aggregate, path);
         }
-        for (String optional : List.of("time_range_retrieval_status", "virtual_channel")) {
+        for (String optional : OPTIONAL_FIELDS) {
             if (aggregate.getMember(optional) != null) {
                 validateFieldType(container, rowPath, aggregate, optional);
             }
@@ -425,12 +509,30 @@ final class ReportDecoder {
         if (parameter == null || !qualifiedName.equals(parameter.getQualifiedName())) {
             throw invalidField(container, qualifiedName, "MDB parameter does not exist");
         }
-        var entries = mdb.getParameterEntries(parameter);
-        if (entries == null
-                || entries.stream().noneMatch(e -> isAncestor(e.getSequenceContainer(), container))) {
+        if (!isEntered(mdb, parameter, container)) {
             throw invalidField(container, qualifiedName, "parameter is not present in the report container");
         }
         return parameter;
+    }
+
+    /** Whether the MDB has a parameter of exactly that name with an entry in the container or one of its bases. */
+    private static boolean isPresent(Mdb mdb, SequenceContainer container, String qualifiedName) {
+        Parameter parameter = mdb.getParameter(qualifiedName);
+        return parameter != null && qualifiedName.equals(parameter.getQualifiedName())
+                && isEntered(mdb, parameter, container);
+    }
+
+    private static boolean isEntered(Mdb mdb, Parameter parameter, SequenceContainer container) {
+        var entries = mdb.getParameterEntries(parameter);
+        if (entries == null) {
+            return false;
+        }
+        for (var entry : entries) {
+            if (isAncestor(entry.getSequenceContainer(), container)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isAncestor(SequenceContainer entryContainer, SequenceContainer reportContainer) {
@@ -674,8 +776,12 @@ final class ReportDecoder {
         }
     }
 
+    /** A report's MDB items. The page number and total page count are both null for an unpaged report. */
     private record Binding(ReportProfile profile, RowShape shape, SequenceContainer container, Parameter pageNumber,
             Parameter totalPages, Parameter payload, AggregateParameterType rowType, Parameter echo) {
+        boolean paged() {
+            return pageNumber != null;
+        }
     }
 
     private enum RowShape {

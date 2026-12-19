@@ -62,14 +62,37 @@ Set the fully qualified `container`, `pageNumberParameter`, `totalPagesParameter
 and `payloadParameter` values in `reportProfiles` when those definitions live elsewhere.
 Each override is keyed by the telemetry service and subtype, for example `"11-10"`.
 
+The sub-schedule and group IDs follow the mission's ST[11] support (ECSS-E-ST-70-41C §6.11.5,
+§6.11.6). `ReportDecoder` checks the `subschedule_id` and `group_id` members of the TM[11,10]
+and TM[11,13] rows only when the MDB has them. Every one of the 17 reports is optional: without
+its container of the default name the service still starts, logs that the report is not
+collected, and treats that report type as unknown. Any `reportProfiles` or `correlation` entry
+for a report type asks for that report, so its container must then exist or the service fails at
+start. `ReportDecoder` fails when no configured space system has any of the reports, or when
+`spaceSystems` names a space system the MDB does not have. `ReportDecoder.expectedFor` gives a
+request command only the report of its own configured space system, or none when that space
+system lacks the report. A command outside every configured space system gets the report only
+when a single space system has it.
+
+A report whose container chain has neither `spare_s<service>_page_number` nor
+`spare_s<service>_total_pages`, and whose `reportProfiles` entry names no page parameter, is
+unpaged (`ReportDecoder.Binding.paged()` is false):
+`ReportDecoder.decode` returns every packet as page 1 of 1 and does not read the spare field, and
+`ReportAssembler.Attempt` completes the report from that one packet. A second packet with other
+rows in the same window is a conflict on page 1, so the report is partial. Half a pair, or a
+`reportProfiles` page name that is not in the report, fails at start. See the
+[server manual](../docs/server-manual/services/instance/satellite-report-service.rst).
+
 ## TC pipeline
 
 The commanding manager builds a command from a MetaCommand, records it in command history,
 and queues/releases it through `StreamTcCommandReleaser`. The TC stream feeds the configured
 TC link. `PusCommandPostprocessor` finalizes the packet at that link: length, sequence count,
 optional checksum, annotated embedded packets, and optional ST[11]/ST[22] wrappers. Set
-`spareBytes: 4` on the postprocessor to add the reserved field when it generates a wrapper.
-The existing MDB encodes the spare field for commands created directly from XTCE.
+`spareBytes` (0–64, `4` in the examples) on the postprocessor to add the reserved field when it
+generates a wrapper. The existing MDB encodes the spare field for commands created directly from
+XTCE. The wrapper's sub-schedule and group IDs are written only when their `pus11`/`pus22` ID
+block has `enabled: true`; see [ST[11]](pus11.md).
 
 `binary`, `ccsds-apid`, and `ccsds-seqcount` identify the postprocessed original command.
 Scheduling adds separate `pus11Binary`/`pus11Apid`/`pus11CcsdsSeqCount` or equivalent `pus22*`
