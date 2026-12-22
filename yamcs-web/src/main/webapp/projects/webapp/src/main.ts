@@ -8,6 +8,7 @@ import { CustomPreloadingStrategy } from './app/CustomPreloadingStrategy';
 import { AppComponent } from './app/app.component';
 import { APP_ROUTES } from './app/app.routes';
 import { AgoPipe } from './app/shared/pipes/ago.pipe';
+import './app/cdk-table-leak-workaround';
 
 bootstrapApplication(AppComponent, {
   providers: [

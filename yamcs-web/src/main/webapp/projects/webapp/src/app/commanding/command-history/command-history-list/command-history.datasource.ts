@@ -141,6 +141,7 @@ export class CommandHistoryDataSource extends DataSource<CommandHistoryRecord> {
   }
 
   disconnect() {
+    this.realtimeSubscription?.cancel();
     this.syncSubscription?.unsubscribe();
     this.records$.complete();
     this.loading$.complete();
