@@ -56,6 +56,10 @@ export class MultipleParameterTableComponent
   dataSource = new MatTableDataSource<ParameterTableRecord>([]);
 
   private syncSubscription: Subscription;
+  private lastVersion = -1;
+  private lastModel?: ParameterTable;
+
+  trackByName = (_: number, rec: ParameterTableRecord) => rec.name;
 
   private defaultColumns = [
     'severity',
@@ -76,7 +80,11 @@ export class MultipleParameterTableComponent
     synchronizer: Synchronizer,
   ) {
     this.syncSubscription = synchronizer.syncFast(() => {
-      if (!this.paused) {
+      if (
+        !this.paused &&
+        (this.buffer.version !== this.lastVersion ||
+          this.model !== this.lastModel)
+      ) {
         this.refreshTable();
       }
     });
@@ -87,6 +95,8 @@ export class MultipleParameterTableComponent
   }
 
   private refreshTable() {
+    this.lastVersion = this.buffer.version;
+    this.lastModel = this.model;
     const recs: ParameterTableRecord[] = this.model.parameters.map((name) => ({
       name,
     }));

@@ -7,6 +7,7 @@ import { NamedObjectId, ParameterValue } from '@yamcs/webapp-sdk';
 export class ParameterTableBuffer {
   private buf: { [key: string]: ParameterValue }[];
   private pointer = 0;
+  version = 0;
 
   private latestValues = new Map<string, ParameterValue>();
 
@@ -30,6 +31,7 @@ export class ParameterTableBuffer {
       const id = idMapping[pval.numericId];
       this.latestValues.set(id.name, pval);
     }
+    this.version++;
   }
 
   getLatestValue(qualifiedName: string) {
@@ -39,6 +41,7 @@ export class ParameterTableBuffer {
   setSize(bufferSize: number) {
     this.buf = Array(bufferSize).fill(undefined);
     this.pointer = 0;
+    this.version++;
   }
 
   /**
@@ -46,7 +49,7 @@ export class ParameterTableBuffer {
    */
   snapshot() {
     if (this.pointer === 0) {
-      return [...this.buf];
+      return [...this.buf].reverse();
     } else {
       return [
         ...this.buf.slice(this.pointer),
