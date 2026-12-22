@@ -1,5 +1,5 @@
 @if (dataSource.data.length) {
-  <table mat-table [dataSource]="dataSource" class="ya-data-table expand" [class.paused]="paused">
+  <table mat-table [dataSource]="dataSource" [trackBy]="trackByName" class="ya-data-table expand" [class.paused]="paused">
     <ng-container cdkColumnDef="select">
       <th mat-header-cell *cdkHeaderCellDef style="text-align: left">
         <input
