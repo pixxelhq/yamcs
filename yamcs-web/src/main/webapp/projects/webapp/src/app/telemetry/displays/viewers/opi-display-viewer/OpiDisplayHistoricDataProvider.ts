@@ -24,11 +24,12 @@ export class OpiDisplayHistoricDataProvider implements HistoricalDataProvider {
     this.dataSource.resolution = 400;
     this.dataSource.addParameter({ qualifiedName: pvName });
 
-    this.yamcs.range$.subscribe(range => {
+    const rangeSubscription = this.yamcs.range$.subscribe(range => {
       const stop = this.yamcs.getMissionTime();
       const start = utils.subtractDuration(stop, range);
       this.dataSource.updateWindow(start, stop, [null, null]);
     });
+    this.subscriptions.push(rangeSubscription);
 
     this.dataSource.data$.subscribe(data => {
       this.processSamples(data);

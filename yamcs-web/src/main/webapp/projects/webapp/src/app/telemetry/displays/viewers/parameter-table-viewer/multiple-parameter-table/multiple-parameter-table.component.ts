@@ -47,6 +47,9 @@ export class MultipleParameterTableComponent implements OnInit, OnChanges, OnDes
   dataSource = new MatTableDataSource<ParameterTableRecord>([]);
 
   private syncSubscription: Subscription;
+  private lastVersion = -1;
+  private lastModel?: ParameterTable;
+  trackByName = (_: number, rec: ParameterTableRecord) => rec.name;
 
   private defaultColumns = [
     'severity',
@@ -62,7 +65,8 @@ export class MultipleParameterTableComponent implements OnInit, OnChanges, OnDes
 
   constructor(readonly yamcs: YamcsService, private changeDetector: ChangeDetectorRef, synchronizer: Synchronizer) {
     this.syncSubscription = synchronizer.syncFast(() => {
-      if (!this.paused) {
+      if (!this.paused && (this.buffer.version !== this.lastVersion
+        || this.model !== this.lastModel)) {
         this.refreshTable();
       }
     });
@@ -73,6 +77,8 @@ export class MultipleParameterTableComponent implements OnInit, OnChanges, OnDes
   }
 
   private refreshTable() {
+    this.lastVersion = this.buffer.version;
+    this.lastModel = this.model;
     const recs: ParameterTableRecord[] = this.model.parameters.map(name => ({ name }));
     for (const rec of recs) {
       rec.pval = this.buffer.getLatestValue(rec.name);

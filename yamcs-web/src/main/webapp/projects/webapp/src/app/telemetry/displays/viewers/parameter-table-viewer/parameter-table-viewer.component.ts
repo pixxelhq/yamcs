@@ -26,6 +26,9 @@ export class ParameterTableViewerComponent implements Viewer, OnDestroy {
 
   objectName: string;
 
+  // Max bytes to fetch and show
+  readonly binaryPreview = 16;
+
   selection = new SelectionModel<string>(true, []);
 
   private storageClient: StorageClient;
@@ -81,6 +84,7 @@ export class ParameterTableViewerComponent implements Viewer, OnDestroy {
           abortOnInvalid: false,
           sendFromCache: true,
           updateOnExpiration: true,
+          maxBytes: this.binaryPreview + 1, // 1 more, so we know when to show ellipsis
           action: 'REPLACE',
         });
       } else {
@@ -91,6 +95,7 @@ export class ParameterTableViewerComponent implements Viewer, OnDestroy {
           abortOnInvalid: false,
           sendFromCache: true,
           updateOnExpiration: true,
+          maxBytes: this.binaryPreview + 1, // 1 more, so we know when to show ellipsis
           action: 'REPLACE',
         }, data => {
           if (data.mapping) {
