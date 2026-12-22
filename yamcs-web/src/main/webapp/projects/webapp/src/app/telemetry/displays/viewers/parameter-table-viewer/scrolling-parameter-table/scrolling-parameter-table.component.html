@@ -1,5 +1,10 @@
 @if (dataSource.data.length) {
-  <table mat-table [dataSource]="dataSource" class="ya-data-table expand" [class.paused]="paused">
+  <table
+    mat-table
+    [dataSource]="dataSource"
+    [trackBy]="trackBySample"
+    class="ya-data-table expand"
+    [class.paused]="paused">
     <ng-container cdkColumnDef="generationTime">
       <th mat-header-cell *cdkHeaderCellDef>Generation time</th>
       <td mat-cell *cdkCellDef="let row">{{ (row.generationTime | datetime) || "-" }}</td>

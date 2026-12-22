@@ -60,6 +60,10 @@ export class ScrollingParameterTable implements OnInit, OnChanges, OnDestroy {
   private bufferSizeControlSubscription: Subscription;
 
   private syncSubscription: Subscription;
+  private lastVersion = -1;
+  private lastModel?: ParameterTable;
+
+  trackBySample = (_: number, rec: ScrollRecord) => rec.pvals;
 
   displayedColumns = ['generationTime', 'actions'];
 
@@ -69,17 +73,22 @@ export class ScrollingParameterTable implements OnInit, OnChanges, OnDestroy {
     synchronizer: Synchronizer,
   ) {
     this.syncSubscription = synchronizer.syncFast(() => {
-      if (!this.paused) {
+      if (
+        !this.paused &&
+        (this.buffer.version !== this.lastVersion ||
+          this.model !== this.lastModel)
+      ) {
         this.refreshTable();
       }
     });
 
-    this.bufferSizeControl.valueChanges.subscribe(() => {
-      const val = this.bufferSizeControl.value;
-      if (val !== String(this.model.bufferSize)) {
-        this.bufferSize.emit(parseInt(val, 10));
-      }
-    });
+    this.bufferSizeControlSubscription =
+      this.bufferSizeControl.valueChanges.subscribe(() => {
+        const val = this.bufferSizeControl.value;
+        if (val !== String(this.model.bufferSize)) {
+          this.bufferSize.emit(parseInt(val, 10));
+        }
+      });
   }
 
   ngOnInit() {
@@ -91,6 +100,8 @@ export class ScrollingParameterTable implements OnInit, OnChanges, OnDestroy {
   }
 
   private refreshTable() {
+    this.lastVersion = this.buffer.version;
+    this.lastModel = this.model;
     const recs: ScrollRecord[] = [];
     const snapshot = this.buffer.snapshot();
     for (const sample of snapshot) {
